@@ -1,0 +1,95 @@
+import type { OfferNumbers } from './money.js';
+
+/** Where a fact came from. This decides what ads may say. */
+export type Source = 'you' | 'calculated' | 'estimate' | 'photo' | 'web';
+
+export const CORE_KEYS = [
+  'product', 'photo', 'currency', 'price', 'productCost', 'margin', 'budget', 'deliveryCost',
+  'deliveryPaidBy', 'returnRate', 'returnCost', 'resalable', 'goal', 'location', 'channel',
+  'adLanguage', 'pastSpend', 'pastOrders', 'costCeiling',
+] as const;
+export type CoreKey = (typeof CORE_KEYS)[number];
+
+/** Extra facts use the keys `extra:1`, `extra:2` and so on. */
+export interface Fact {
+  key: string;
+  label: string;
+  /** What the user sees. Choice facts hold a fixed English code here. */
+  text: string;
+  source: Source;
+  /** Money in minor units, a rate in basis points, or a count. */
+  value?: number;
+}
+
+const OPTIONAL: ReadonlySet<CoreKey> =
+  new Set(['margin', 'resalable', 'goal', 'pastSpend', 'pastOrders', 'costCeiling']);
+
+// What the ad writer must not see. deliveryCost depends on who pays it.
+const PRIVATE: ReadonlySet<string> = new Set<CoreKey>([
+  'photo', 'productCost', 'margin', 'budget', 'returnRate', 'returnCost', 'resalable',
+  'pastSpend', 'pastOrders', 'costCeiling',
+]);
+
+/** Gives a new list with the fact added, or put in place of the one with the same key. */
+export function setFact(facts: Fact[], fact: Fact): Fact[] {
+  return getFact(facts, fact.key)
+    ? facts.map((old) => (old.key === fact.key ? fact : old))
+    : [...facts, fact];
+}
+
+export function getFact(facts: Fact[], key: string): Fact | undefined {
+  return facts.find((fact) => fact.key === key);
+}
+
+export function missingRequired(facts: Fact[]): CoreKey[] {
+  return CORE_KEYS.filter((key) => !OPTIONAL.has(key) && !getFact(facts, key)
+    && !(key === 'productCost' && getFact(facts, 'margin')));
+}
+
+function numberOf(facts: Fact[], key: CoreKey): number {
+  const value = getFact(facts, key)?.value;
+  if (value === undefined) throw new Error(`A number is missing: ${key}.`);
+  return value;
+}
+
+function productCostOf(facts: Fact[], price: number): number {
+  if (getFact(facts, 'productCost')) return numberOf(facts, 'productCost');
+  const margin = getFact(facts, 'margin')?.value;
+  if (margin === undefined) throw new Error('A number is missing: productCost or margin.');
+  // A negative cost would make the offer look far better than it is.
+  if (margin > price) throw new Error('The margin is more than the price. Please check both.');
+  return price - margin;
+}
+
+export function offerNumbers(facts: Fact[]): OfferNumbers {
+  const price = numberOf(facts, 'price');
+  const paidBy = getFact(facts, 'deliveryPaidBy')?.text;
+  if (paidBy !== 'customer' && paidBy !== 'seller') {
+    throw new Error('An answer is missing: deliveryPaidBy (customer or seller).');
+  }
+  return {
+    price,
+    productCost: productCostOf(facts, price),
+    sellerDelivery: paidBy === 'seller' ? numberOf(facts, 'deliveryCost') : 0,
+    returnRateBp: numberOf(facts, 'returnRate'),
+    returnCost: numberOf(facts, 'returnCost'),
+    resalable: getFact(facts, 'resalable')?.text !== 'no',
+  };
+}
+
+/** True when price, product cost and margin are all known and do not add up. */
+export function marginConflict(facts: Fact[]): boolean {
+  const price = getFact(facts, 'price')?.value;
+  const cost = getFact(facts, 'productCost')?.value;
+  const margin = getFact(facts, 'margin')?.value;
+  if (price === undefined || cost === undefined || margin === undefined) return false;
+  return price - cost !== margin;
+}
+
+/** What the ad writer may see: only what the user said, without the private numbers. */
+export function publicFacts(facts: Fact[]): Fact[] {
+  const paidBy = getFact(facts, 'deliveryPaidBy');
+  const customerPays = paidBy?.source === 'you' && paidBy.text === 'customer';
+  return facts.filter((fact) => fact.source === 'you' && !PRIVATE.has(fact.key)
+    && (fact.key !== 'deliveryCost' || customerPays));
+}
