@@ -1,0 +1,118 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { BadOutputError, ProviderError, type ModelProvider, type ModelRequest } from './types.js';
+
+export type Effort = NonNullable<Anthropic.OutputConfig['effort']>;
+
+/** The part of the SDK client used here, so that tests can pass a stub. */
+export interface ClaudeClient {
+  messages: {
+    parse(
+      params: Anthropic.MessageCreateParamsNonStreaming,
+    ): PromiseLike<{ stop_reason: Anthropic.StopReason | null; parsed_output: unknown }>;
+  };
+}
+
+const SIGN_IN = 'You are not signed in to Claude. Run "ant auth login", or set ANTHROPIC_API_KEY '
+  + 'to your API key, then try again.';
+
+export class ClaudeModel implements ModelProvider {
+  readonly name = 'claude';
+  private client: ClaudeClient | undefined;
+
+  constructor(
+    private readonly settings: { model: string; effort: Effort },
+    private readonly createClient: () => ClaudeClient = () => new Anthropic(),
+  ) {}
+
+  async generate<T>(req: ModelRequest<T>): Promise<unknown> {
+    const client = this.connect();
+    let unreadable = false;
+    // The SDK's own parser also checks the schema. askModel does that for every
+    // provider, so only read the JSON here and note when it cannot be read.
+    const format = {
+      ...zodOutputFormat(req.schema),
+      parse: (text: string): unknown => {
+        try {
+          return JSON.parse(text);
+        } catch (error) {
+          unreadable = true;
+          throw error;
+        }
+      },
+    };
+    const images: Anthropic.ImageBlockParam[] = (req.images ?? []).map((image) => ({
+      type: 'image',
+      source: { type: 'base64', media_type: image.mediaType, data: image.base64 },
+    }));
+
+    let reply;
+    try {
+      reply = await client.messages.parse({
+        model: this.settings.model,
+        max_tokens: 16000,
+        system: req.system,
+        messages: [{ role: 'user', content: [...images, { type: 'text', text: req.prompt }] }],
+        output_config: { effort: this.settings.effort, format },
+      });
+    } catch (error) {
+      if (unreadable) throw new BadOutputError('the answer was cut off or was not valid JSON');
+      throw explain(error);
+    }
+
+    if (reply.stop_reason !== 'end_turn') {
+      throw new BadOutputError(`the model stopped early (${reply.stop_reason})`);
+    }
+    if (reply.parsed_output == null) throw new BadOutputError('the answer was empty');
+    return reply.parsed_output;
+  }
+
+  private connect(): ClaudeClient {
+    try {
+      this.client ??= this.createClient();
+    } catch (error) {
+      throw new ProviderError(SIGN_IN, { cause: error });
+    }
+    return this.client;
+  }
+}
+
+/** Turns an SDK error into advice, without repeating anything the server sent. */
+function explain(error: unknown): ProviderError {
+  return new ProviderError(advice(error), { cause: error });
+}
+
+function advice(error: unknown): string {
+  if (error instanceof Anthropic.APIConnectionError) {
+    return 'Could not reach Claude. Check your internet connection, then try again.';
+  }
+  // WorkloadIdentityError is a failed sign-in token exchange; the SDK does not export it here.
+  if (error instanceof Anthropic.CredentialsError || error instanceof Anthropic.AuthenticationError
+    || (error instanceof Error && error.constructor.name === 'WorkloadIdentityError')) {
+    return SIGN_IN;
+  }
+  if (error instanceof Anthropic.APIError) {
+    // An empty balance can arrive as an ordinary bad request, known only by its message.
+    if (error.status === 402 || error.type === 'billing_error'
+      || error.message.includes('credit balance is too low')) {
+      return 'Your Claude account has no credit left. Add credit on the billing page of the '
+        + 'Claude Console, then try again.';
+    }
+    if (error instanceof Anthropic.PermissionDeniedError) {
+      return 'Your Claude account does not have access to this. Check which account you are signed '
+        + 'in with, or ask the account owner for access.';
+    }
+    if (error instanceof Anthropic.NotFoundError) {
+      return 'Claude does not know the chosen model. Check the model name in ad-expert.config.json.';
+    }
+    if (error instanceof Anthropic.RateLimitError) {
+      return 'Too many requests to Claude just now. Wait a minute, then try again.';
+    }
+    if (error instanceof Anthropic.InternalServerError) {
+      return 'Claude is having trouble right now. Wait a few minutes, then try again.';
+    }
+  }
+  const status = error instanceof Anthropic.APIError && error.status ? ` (error ${error.status})` : '';
+  return `The request to Claude failed${status}. Please try again. If it keeps happening, check `
+    + 'the settings in ad-expert.config.json.';
+}
