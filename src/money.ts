@@ -52,7 +52,7 @@ function plainWord(word: string): string {
 }
 
 /** Every symbol, code and name that may stand next to an amount in this currency. */
-function wordsFor(currency: string): Set<string> {
+export function currencyWords(currency: string): Set<string> {
   const code = currency.toUpperCase();
   const words = [code, ...(SHORT_FORMS[code] ?? [])];
   for (const locale of ['en', 'bn']) {
@@ -81,7 +81,7 @@ let signs: Set<string> | undefined;
 /** The symbols of all currencies that hold a currency sign, such as "$" or "HK$". */
 function currencySigns(): Set<string> {
   signs ??= new Set(Intl.supportedValuesOf('currency')
-    .flatMap((code) => [...wordsFor(code)])
+    .flatMap((code) => [...currencyWords(code)])
     .filter((word) => /\p{Sc}/u.test(word)));
   return signs;
 }
@@ -99,7 +99,7 @@ export function parseMoney(text: string, currency: string): ParseResult {
   const found = AMOUNT.exec(toAsciiDigits(text.normalize()).trim())?.groups;
   if (!found) return refused;
   const { before = '', number = '', after = '' } = found;
-  const known = wordsFor(currency);
+  const known = currencyWords(currency);
   const unknown = [before, after]
     .map((word) => plainWord(word.trim()))
     .filter((word) => word !== '' && !known.has(word));
@@ -138,7 +138,7 @@ export function findCurrencies(text: string): string[] {
   const code = text.trim().toUpperCase();
   if (isCurrency(code)) return [code];
   const word = plainWord(text.trim());
-  return Intl.supportedValuesOf('currency').filter((known) => wordsFor(known).has(word));
+  return Intl.supportedValuesOf('currency').filter((known) => currencyWords(known).has(word));
 }
 
 export function formatPercent(bp: number): string {

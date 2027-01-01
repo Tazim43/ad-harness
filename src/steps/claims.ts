@@ -7,16 +7,24 @@ import type { Ad, Issue } from './ads.js';
 import type { Caption } from './captions.js';
 import { publicFactsBlock, text } from './prompt-parts.js';
 
-const answerSchema = z.object({
-  issues: z.array(z.object({
-    adId: text,
-    part: z.enum(['ad', 'caption', 'image']),
-    kind: z.enum(['claim', 'policy']).describe(
-      'claim: no fact supports it, or the picture would be untrue. policy: it breaks the Meta policy notes'),
-    quote: text.describe('The exact words that are wrong, copied from the text'),
-    problem: text.describe('One plain sentence: what is wrong, and what to do about it. Do not quote a fact'),
-  })),
-});
+/** A finding for something that was not sent is a bad answer, so that it is never just dropped. */
+function answerSchema(ads: Ad[], captions: Caption[]) {
+  const adIds = ads.map(({ id }) => id);
+  const captionIds = captions.map(({ adId }) => adId);
+  return z.object({
+    issues: z.array(z.object({
+      adId: z.enum([...new Set([...adIds, ...captionIds])]),
+      part: z.enum(['ad', 'caption', 'image']),
+      kind: z.enum(['claim', 'policy']).describe(
+        'claim: no fact supports it, or the picture would be untrue. policy: it breaks the Meta policy notes'),
+      quote: text.describe('The exact words that are wrong, copied from the text'),
+      problem: text.describe('One plain sentence: what is wrong, and what to do about it. Do not quote a fact'),
+    }).refine(({ adId, part }) => (part === 'caption' ? captionIds : adIds).includes(adId), {
+      path: ['part'],
+      error: 'This part was not sent for this adId. Use "caption" for a caption, and "ad" or "image" for an ad.',
+    })),
+  });
+}
 
 const plain = (words: string) => words.normalize().toLowerCase().replace(/\s+/gu, ' ').trim();
 
@@ -61,23 +69,21 @@ ${asData('ads', ads.map(({ id, copy, callToAction, scene }) => ({ adId: id, copy
 ${asData('captions', captions.map(({ adId, versions }) => ({ adId, versions })))}`}
 
 Use the "adId" exactly as given.`,
-    schema: answerSchema,
+    schema: answerSchema(ads, captions),
   });
 
-  return issues.flatMap(({ adId, part, kind, quote, problem }): Issue[] => {
+  return issues.map(({ adId, part, kind, quote, problem }): Issue => {
     const ad = ads.find(({ id }) => id === adId);
     const caption = captions.find((one) => one.adId === adId);
-    const checked = part === 'caption'
-      ? caption?.versions.flatMap(({ opening, body, callToAction, hashtags }) =>
-        [opening, body, callToAction, ...hashtags])
-      : part === 'image' ? ad && [ad.scene]
-      : ad?.copy.flatMap(({ primaryText, headline }) => [primaryText, headline]);
-    if (!checked) return [];
+    const checked = part === 'image' ? [ad!.scene]
+      : part === 'ad' ? ad!.copy.flatMap(({ primaryText, headline }) => [primaryText, headline])
+      : caption!.versions.flatMap(({ opening, body, callToAction, hashtags }) =>
+        [opening, body, callToAction, ...hashtags]);
     const isThere = checked.some((words) => plain(words).includes(plain(quote)));
-    return [{
+    return {
       adId, part,
       rule: kind === 'policy' ? 'meta_policy' : part === 'image' ? 'untrue_image' : 'unsupported_claim',
       detail: isThere ? `"${quote}": ${problem}` : problem,
-    }];
+    };
   });
 }

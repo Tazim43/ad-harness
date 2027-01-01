@@ -71,23 +71,32 @@ export async function produceAds(state: PlanState, deps: Deps): Promise<PlanStat
   return current;
 }
 
+/** Gives undefined if the model has no usable answer. Any other error stops the plan at this step. */
+async function unlessUnusable<T>(answer: Promise<T>): Promise<T | undefined> {
+  try {
+    return await answer;
+  } catch (error) {
+    if (!(error instanceof BadOutputError)) throw error;
+    return undefined;
+  }
+}
+
 /** The claim check, or an issue for each item if it gives no answer. */
 async function claimIssues(
   deps: Deps, state: PlanState, ads: Ad[], captions: Caption[],
-): Promise<Issue[]> {
-  try {
-    return await findUnsupportedClaims(deps, state, ads, captions);
-  } catch (error) {
-    // Any other error stops the plan at this step, with the work saved.
-    if (!(error instanceof BadOutputError)) throw error;
-    const inAds = new Set(ads.map(({ id }) => id));
-    const ids = new Set([...inAds, ...captions.map(({ adId }) => adId)]);
-    return [...ids].map((adId) => ({
+): Promise<{ ran: boolean; found: Issue[] }> {
+  const found = await unlessUnusable(findUnsupportedClaims(deps, state, ads, captions));
+  if (found) return { ran: true, found };
+  const inAds = new Set(ads.map(({ id }) => id));
+  const ids = new Set([...inAds, ...captions.map(({ adId }) => adId)]);
+  return {
+    ran: false,
+    found: [...ids].map((adId) => ({
       adId, part: inAds.has(adId) ? 'ad' : 'caption', rule: NOT_CHECKED,
       detail: `The check for claims that no fact supports did not run on this ${
         inAds.has(adId) ? 'ad, its image and its caption' : 'caption'}. Read every claim yourself before you publish.`,
-    }));
-  }
+    })),
+  };
 }
 
 function codeIssues(state: PlanState, deps: Deps, { numbers, campaigns }: Strategy): Issue[] {
@@ -108,7 +117,7 @@ export async function checkAndFix(state: PlanState, deps: Deps): Promise<PlanSta
   const strategy = approvedStrategy(state);
   let current = state;
   let claims: Issue[] = [];
-  // An item that is not the same object as before has been written again.
+  // What the claim check has read. A rewritten item is a new object, so it is read again.
   const checked = new Set<Ad | Caption>();
   const rewrites = new Map<string, number>();
   const mayRewrite = (item: string) => (rewrites.get(item) ?? 0) < MOST_REWRITES;
@@ -121,12 +130,13 @@ export async function checkAndFix(state: PlanState, deps: Deps): Promise<PlanSta
 
     const newAds = ads.filter((ad) => !checked.has(ad));
     const newCaptions = captions.filter((caption) => !checked.has(caption));
+    const { ran, found } = await claimIssues(deps, current, newAds, newCaptions);
     claims = [
       ...claims.filter(({ adId, part }) => !(part === 'caption' ? newCaptions.some((one) => one.adId === adId)
         : newAds.some(({ id }) => id === adId))),
-      ...await claimIssues(deps, current, newAds, newCaptions),
+      ...found,
     ];
-    for (const item of [...newAds, ...newCaptions]) checked.add(item);
+    if (ran) for (const item of [...newAds, ...newCaptions]) checked.add(item);
 
     const issues = [...codeIssues(current, deps, strategy), ...claims];
     const problemsOf = (id: string, ofCaption: boolean) => issues.filter(({ adId, part, rule }) =>
@@ -141,9 +151,11 @@ export async function checkAndFix(state: PlanState, deps: Deps): Promise<PlanSta
       return current;
     }
 
+    // Without a usable answer, the old item stays with its issues, and the try counts.
     for (const ad of badAds) {
       countRewrite(`ad ${ad.id}`);
-      const fixed = await rewriteAd(deps, current, ad, problemsOf(ad.id, false));
+      const fixed = await unlessUnusable(rewriteAd(deps, current, ad, problemsOf(ad.id, false)));
+      if (!fixed) continue;
       current = await saveWork(deps, current, {
         ads: current.ads!.map((one) => (one === ad ? fixed : one)),
         captions: current.captions!.filter(({ adId }) => adId !== ad.id),
@@ -151,7 +163,9 @@ export async function checkAndFix(state: PlanState, deps: Deps): Promise<PlanSta
     }
     for (const caption of badCaptions) {
       countRewrite(`caption ${caption.adId}`);
-      const fixed = await rewriteCaption(deps, current, caption, problemsOf(caption.adId, true));
+      const fixed = await unlessUnusable(
+        rewriteCaption(deps, current, caption, problemsOf(caption.adId, true)));
+      if (!fixed) continue;
       current = await saveWork(deps, current, {
         captions: current.captions!.map((one) => (one === caption ? fixed : one)),
       });

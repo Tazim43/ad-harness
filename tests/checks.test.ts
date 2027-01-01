@@ -85,11 +85,42 @@ describe('numbers', () => {
   ])('a number in %s is not allowed', (_, known) =>
     expect(rules(adWith('Only 777'), withFacts(known))).toContain('number'));
 
-  test('digits in the product name and in hashtags are fine', () => {
+  test('digits in the product name are fine, also in a hashtag', () => {
     const context = { ...ctx, facts: [fact('product', 'iPhone 15 case')] };
-    expect(rules(adWith('A case for your iPhone 15 #case2027'), context)).toEqual([]);
-    expect(captionRules(captionWith({ hashtags: ['#eid2027'] }))).toEqual([]);
+    expect(rules(adWith('A case for your iPhone 15 #iPhone15case'), context)).toEqual([]);
+    expect(captionRules(captionWith({ hashtags: ['#iPhone15case'] }), context)).toEqual([]);
   });
+
+  test.each(['#50off', '#900taka', '#50PercentOff', '#৯০০টাকা', '#top10', '#2000taka', '#2000off',
+    '#Tk2000', '#save2000', '#2000percent', '#২০০০টাকা', '#ছাড়২০০০', '#1850bag', '#20271bag',
+    '#2000_taka', '#eid2000% off', '#only2000'])(
+    'catches an unknown number in the hashtag %s', (tag) => {
+      expect(rules(adWith(`A bag ${tag}`))).toContain('number');
+      expect(captionRules(captionWith({ hashtags: [tag] }))).toContain('number');
+    });
+  test.each(['#eid2027', '#ঈদ২০২৭', '#since1998', '#2027collection', '#1000taka', '#coffee2027'])(
+    'allows a year or a known number in the hashtag %s', (tag) =>
+      expect(captionRules(captionWith({ hashtags: [tag] }))).toEqual([]));
+  test('reads the word after a tag with the number it belongs to', () => {
+    for (const t of ['#eid2027 Tk 1000', '#eid2027 Only 1000 taka', '#eid2027\nTaka 1000']) {
+      expect(rules(adWith(t))).not.toContain('number');
+    }
+    expect(rules(adWith('#eid2000 taka'))).toContain('number');
+    expect(rules(adWith('A bag #bag2000 off'))).toContain('number');
+  });
+  test('a year outside a hashtag needs a fact', () =>
+    expect(rules(adWith('New in 2027'))).toContain('number'));
+
+  test.each(['1 000 taka', '1\u00a0000 taka', '১ ০০০ টাকা'])('reads %j as 1000', (t) =>
+    expect(rules(adWith(t))).not.toContain('number'));
+  test.each([
+    ['1200 taka', '১ হাজার ২০০ টাকা'], ['1200 taka', '1 200 taka'], ['120500', '1 lakh 20 thousand 5 hundred'],
+    ['১ হাজার ৫০', '1050'], ['iPhone 15 256 GB', 'iPhone 15'], ['2 bags, 100% cotton', '2 100% cotton bags'],
+  ])('the fact "%s" allows the spaced number in "%s"', (known, t) =>
+    expect(rules(adWith(t), withFacts(fact('extra:2', known)))).not.toContain('number'));
+  test.each(['১ হাজার ২০০ টাকা', '1 200 taka'])(
+    'does not read "%s" as two numbers that are both known', (t) =>
+      expect(rules(adWith(t), withFacts(fact('extra:2', '1 bag, 200 sold')))).toContain('number'));
 
   test('checks the headline and every part of a caption, but not the scene', () => {
     expect(rules(copyOf('english', 'A bag', 'Now 900'))).toContain('number');
@@ -119,6 +150,27 @@ describe('claim words', () => {
   test.each(['ঝামেলা ছাড়াই', 'discountenance', '15 star hotel', 'warrantyless'])(
     'does not match inside another word: %s', (t) =>
       expect(rules(adWith(t))).not.toContain('claim_words'));
+
+  test.each(['#flashsale', '#specialoffer', '#limitedstock', '#moneyback', '#বিশেষঅফার', '#50discount',
+    '#discount50', '#flashsale2027', '#EidFlashSale', '#50PercentOff', '#৫০ছাড়', '২০০টাকা ছাড়ে'])(
+    'catches the joined words in %s', (tag) =>
+      expect(rules(adWith(`A bag ${tag}`))).toContain('claim_words'));
+  test.each(['#15star', '#limitedstockholm', '#ঝামেলাছাড়াই', 'flashsale'])(
+    'does not match %s', (tag) => expect(rules(adWith(`A bag ${tag}`))).not.toContain('claim_words'));
+
+  test.each(['বিশাল ছাড়ে', 'ছাড়টি', 'ছাড়সহ', 'ডিসকাউন্টসহ', 'ঈদ অফার', 'অর্ধেক দাম', 'অর্ধেক মূল্যে',
+    'সীমিত সময়ের জন্য', 'for a limited time', 'ওয়ারান্টি', 'গ্যারান্টী', 'warranty', 'big sale',
+    'mega sale', 'eid sale', '200 taka off', 'half the price', 'stock is limited'])(
+    'the playbook lists "%s"', (t) => expect(rules(adWith(t))).toContain('claim_words'));
+  test.each(['বাইরে যাওয়ার আগে ঝামেলা ছাড়ে না?', 'Now on sale', 'Show it off'])(
+    'ordinary words are no claim: %s', (t) => expect(rules(adWith(t))).not.toContain('claim_words'));
+  test.each(['7 day warranty', '৭ দিনের ওয়ারেন্টি', '৭ দিনের ওয়ারান্টি', '৭ দিনের গ্যারান্টী'])(
+    'a warranty of the owner passes in any spelling: %s', (known) => {
+      const context = withFacts(fact('extra:2', known));
+      for (const t of ['7 day warranty', '৭ দিনের ওয়ারেন্টি', '৭ দিনের ওয়ারান্টি']) {
+        expect(rules(adWith(t, ['extra:2']), context).filter((rule) => rule !== 'language')).toEqual([]);
+      }
+    });
 
   test.each([
     ['another kind', fact('extra:2', '7 day warranty')],
@@ -166,6 +218,10 @@ describe('language', () => {
     copyOf('bangla', 'Aarong-এর ব্যাগ দেখুন', 'Aarong'),
   ])('allows a name in the other script %#', (ad) =>
     expect(rules(ad, { ...bangla(), facts: [...FACTS, fact('extra:2', 'The brand is Aarong')] })).toEqual([]));
+  test.each(['❤️', '1️⃣0️⃣0️⃣0️⃣', '👩‍💻', 'ℹ️'])('an emoji is in no language: %s', (emoji) => {
+    expect(rules(copyOf('bangla', 'অফিসের ব্যাগ', emoji), bangla())).toEqual([]);
+    expect(rules(copyOf('english', 'A bag for work', emoji))).toEqual([]);
+  });
   test('catches a missing version and a version nobody asked for', () => {
     expect(rules(adWith('A bag'), { ...ctx, languages: ['bangla', 'english'] })).toEqual(['language']);
     expect(rules(banglaAdWith('অফিসের ব্যাগ'))).toEqual(['language', 'language']);

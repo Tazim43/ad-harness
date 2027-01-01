@@ -1,6 +1,6 @@
 import { FIELDS } from './answers.js';
 import { getFact, publicFacts, type CoreKey, type Fact } from './facts.js';
-import { formatMoney, toAsciiDigits } from './money.js';
+import { currencyWords, formatMoney, toAsciiDigits } from './money.js';
 import type { ClaimKind, Playbooks } from './playbooks.js';
 import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
@@ -32,6 +32,9 @@ const visible = (text: string) => text.normalize().replace(/[\u00AD\u200B-\u200D
 
 // A hashtag needs a letter, so "#1" and the start of "#50% off" are ordinary text.
 const HASHTAG = /#(?=[\p{N}_]*\p{L})[\p{L}\p{M}\p{N}_]+/gu;
+/** Opens up hashtags such as #FlashSale, so that their words can be found. */
+const openHashtags = (text: string) =>
+  text.replace(HASHTAG, (tag) => tag.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' '));
 
 // Numbers
 
@@ -41,51 +44,73 @@ const COUNT_WORDS = ([
   ['millions?|মিলিয়ন', 6], ['crores?|কোটি', 7],
 ] as [words: string, zeros: number][]).map(([words, zeros]) => [words.normalize(), zeros] as const);
 const PERCENT_WORDS = '%|٪|per\\s?cent|pct|শতাংশ|পার্সেন্ট|পারসেন্ট';
-const NUMBER = new RegExp('(?<number>\\p{Nd}+(?:,\\p{Nd}+)*(?:\\.\\p{Nd}+)?)(?:[^\\S\\n]*(?:'
+const DIGITS = '\\p{Nd}+(?:,\\p{Nd}+)*(?:\\.\\p{Nd}+)?';
+// "1 000", but not the "2 100%" in "2 100% cotton bags".
+const SPACED = '(?<![\\p{Nd},.])\\p{Nd}{1,3}(?: \\p{Nd}{3})+(?:\\.\\p{Nd}+)?'
+  + `(?![\\p{Nd},]|[^\\S\\n]*(?:${PERCENT_WORDS}))`;
+const numberFinder = (digits: string) => new RegExp(`(?<number>${digits})(?:[^\\S\\n]*(?:`
   + `(?<percent>${PERCENT_WORDS})|(?<count>${COUNT_WORDS.map(([words]) => words).join('|')})`
   + '(?:ের|ে|টা|টি|ো)?(?![\\p{L}\\p{M}\\p{N}])))?', 'giu');
+const NUMBER = numberFinder(`${SPACED}|${DIGITS}`);
+/** Reads "15 256" as two numbers. */
+const NUMBER_APART = numberFinder(DIGITS);
 // Groups of three, or groups of two that end in three (1,20,000). Other commas make a list.
 const GROUPED = /^(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3})(?:\.\d+)?$/;
 // With spaces around it, a dash may join two different things: "1000 taka - 10% off".
 const RANGE = /^(?:[\p{Pd}~]|\s+(?:to|থেকে)\s+)$/iu;
 
 interface FoundNumber {
-  written: string;
   /** The same for every way to write the same number. A percentage ends in %. */
   key: string;
+  start: number;
+  end: number;
+  hasUnit: boolean;
 }
 
 /** Plain digits, with the decimal point moved to the right. */
 function plainNumber(written: string, zeros: number): string {
-  const [whole = '', fraction = ''] = written.replaceAll(',', '').split('.');
+  const [whole = '', fraction = ''] = written.replace(/[, ]/g, '').split('.');
   const moved = fraction.padEnd(zeros, '0');
   const left = (whole + moved.slice(0, zeros)).replace(/^0+(?=\d)/, '');
   const right = moved.slice(zeros).replace(/0+$/, '');
   return right ? `${left}.${right}` : left;
 }
 
-function numbersIn(text: string): FoundNumber[] {
-  // Full-width signs and digits in emoji boxes become ordinary ones.
-  const plain = visible(text).normalize('NFKC').replace(/[\uFE0F\u20E3]/gu, '');
-  const found = [...plain.matchAll(NUMBER)].map((match) => {
+/** Full-width signs and digits in emoji boxes become ordinary ones. */
+const readable = (text: string) => visible(text).normalize('NFKC').replace(/[\uFE0F\u20E3]/gu, '');
+
+/** The numbers in a text from `readable`. */
+function numbersIn(text: string, finder = NUMBER): FoundNumber[] {
+  const found = [...text.matchAll(finder)].map((match) => {
     const { number, percent, count } = match.groups!;
     const zeros = count && COUNT_WORDS.find(([words]) => new RegExp(`^(?:${words})$`, 'iu').test(count))![1];
     return {
-      written: match[0], number: toAsciiDigits(number!), start: match.index,
-      end: match.index + match[0].length,
+      number: toAsciiDigits(number!), start: match.index, end: match.index + match[0].length,
       unit: percent ? '%' as const : zeros || undefined,
+      isWord: count !== undefined && count.toLowerCase() !== 'k',
     };
   });
   // In "5-10%" and "2-3 thousand", the last word belongs to every number of the range.
   for (let i = found.length - 2; i >= 0; i -= 1) {
     const [one, next] = [found[i]!, found[i + 1]!];
-    if (RANGE.test(plain.slice(one.end, next.start))) one.unit ??= next.unit;
+    if (RANGE.test(text.slice(one.end, next.start))) one.unit ??= next.unit;
   }
-  return found.flatMap(({ written, number, unit }) =>
-    (GROUPED.test(number) ? [number] : number.split(',')).map((one) => ({
-      written,
-      key: unit === '%' ? `${plainNumber(one, 0)}%` : plainNumber(one, unit ?? 0),
-    })));
+  const numbers: (FoundNumber & { isWord: boolean })[] = [];
+  for (const { number, start, end, unit, isWord } of found.toReversed()) {
+    const keys = (GROUPED.test(number) ? [number] : number.split(',')).map((one) =>
+      (unit === '%' ? `${plainNumber(one, 0)}%` : plainNumber(one, unit ?? 0)));
+    const next = numbers[0];
+    // "1 thousand 200" is one number. The second part must fit into the zeros of the first.
+    if (next && isWord && typeof unit === 'number' && /^\d+$/.test(number)
+      && /^\d+$/.test(next.key) && next.key.length <= unit && /^[^\S\n]+$/u.test(text.slice(end, next.start))) {
+      next.key = plainNumber(number, 0) + next.key.padStart(unit, '0');
+      next.start = start;
+      Object.assign(next, { hasUnit: true, isWord: true });
+    } else {
+      numbers.unshift(...keys.map((key) => ({ key, start, end, hasUnit: unit !== undefined, isWord })));
+    }
+  }
+  return numbers;
 }
 
 /** Every number that the owner gave for the ads. A label is the tool's wording, not an answer. */
@@ -95,34 +120,74 @@ function allowedNumbers(facts: Fact[]): Set<string> {
     const isMoney = (FIELDS as Partial<typeof FIELDS>)[key as CoreKey]?.kind === 'money';
     return isMoney && value !== undefined && currency ? [text, formatMoney(value, currency)] : [text];
   });
-  return new Set(texts.flatMap(numbersIn).map(({ key }) => key));
+  // "iPhone 15 256 GB" holds 15 and 256, and "1 000 sold" holds 1000. Nobody can tell them apart.
+  return new Set(texts.map(readable).flatMap((text) =>
+    [...numbersIn(text), ...numbersIn(text, NUMBER_APART)]).map(({ key }) => key));
+}
+
+const YEAR = /^(?:19|20)\d\d$/;
+// Words that turn the digits beside them into an amount. The currency adds its own.
+const AMOUNT_WORDS = ['off', 'save', 'discount', 'only', 'under', 'below', 'price', 'percent', 'pct',
+  '%', '٪', 'ছাড়', 'ডিসকাউন্ট', 'মাত্র', 'দাম', 'শতাংশ', 'পার্সেন্ট', 'পারসেন্ট'].map((word) => word.normalize());
+
+/** True for the year in a hashtag such as #eid2027, but not for #2000taka. */
+function isTagYear(
+  text: string, { start, end, hasUnit }: FoundNumber, moneyWords: string[],
+): boolean {
+  const tag = [...text.matchAll(HASHTAG)]
+    .find(({ index, 0: { length } }) => index < start && end <= index + length);
+  if (!tag || hasUnit || !YEAR.test(toAsciiDigits(text.slice(start, end)))) return false;
+  const before = openHashtags(text.slice(tag.index, start)).toLowerCase().split(/[\s#_]+/u)
+    .filter(Boolean).at(-1) ?? '';
+  const tagEnd = tag.index + tag[0].length;
+  const after = text.slice(end, tagEnd).toLowerCase().replace(/^_+/u, '');
+  // "#eid2000 taka" is an amount, but in "#eid2027 Tk 1000" the word belongs to the next number.
+  const next = end === tagEnd
+    ? /^[^\S\n]+(\S+)(?!\S|\s*\p{Nd})/u.exec(text.slice(tagEnd))?.[1]?.toLowerCase() ?? '' : '';
+  if (['off', ...moneyWords].some((word) => next.startsWith(word))) return false;
+  // A short word must stand alone before the year, so that #flowers2027 does not end in "rs".
+  return ![...AMOUNT_WORDS, ...moneyWords].some((word) => after.startsWith(word)
+    || before === word || (word.length > 3 && before.endsWith(word)));
+}
+
+/** The numbers, as written, that no fact for ads gives. */
+function unknownNumbers(texts: string[], facts: Fact[]): string[] {
+  const allowed = allowedNumbers(facts);
+  const currency = getFact(facts, 'currency')?.text;
+  const moneyWords = currency ? [...currencyWords(currency)].map(readable) : [];
+  return texts.map(readable).flatMap((text) => numbersIn(text)
+    .filter((number) => !allowed.has(number.key) && !isTagYear(text, number, moneyWords))
+    .map(({ start, end }) => text.slice(start, end)));
 }
 
 // Claim words
 
 const WORD = '[\\p{L}\\p{M}\\p{N}]';
+const LETTER = '[\\p{L}\\p{M}]';
 const STARTS = new RegExp(`^${WORD}`, 'u');
 const ENDS = new RegExp(`${WORD}$`, 'u');
 
-/** Finds the phrases as whole words, however they are spaced or joined. */
-function phraseFinder(phrases: string[]): RegExp {
+/**
+ * Finds the phrases as whole words, however they are spaced. A digit ends a word, as in "50discount",
+ * unless the phrase has a digit there itself: "5 star" is not in "15 star". In a hashtag, the words
+ * may also be joined.
+ */
+function phraseFinder(phrases: string[], inHashtag = false): RegExp {
+  const edge = (character: string) => (/\p{N}/u.test(character) ? WORD : LETTER);
   const patterns = phrases.map((phrase) => {
-    const words = visible(phrase).trim().split(/\s+/u);
+    const plain = visible(phrase).trim();
+    const words = plain.split(/\s+/u);
     const body = words.map((word, i) => {
       const before = words[i - 1];
       const gap = before === undefined ? ''
-        : ENDS.test(before) && STARTS.test(word) ? '[\\s\\p{Pd}_]+' : '\\s*';
+        : ENDS.test(before) && STARTS.test(word) ? `[\\s\\p{Pd}_]${inHashtag ? '*' : '+'}` : '\\s*';
       return gap + word.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&');
     }).join('');
-    return (STARTS.test(words[0]!) ? `(?<!${WORD})` : '') + body
-      + (ENDS.test(words.at(-1)!) ? `(?!${WORD})` : '');
+    return (STARTS.test(plain) ? `(?<!${edge(plain[0]!)})` : '') + body
+      + (ENDS.test(plain) ? `(?!${edge(plain.at(-1)!)})` : '');
   });
   return new RegExp(patterns.join('|'), 'giu');
 }
-
-/** Opens up hashtags such as #FlashSale, so that their words can be found. */
-const openHashtags = (text: string) =>
-  text.replace(HASHTAG, (tag) => tag.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' '));
 
 const KIND_NAMES: Record<Exclude<ClaimKind, 'salesPromise'>, string> = {
   discount: 'a discount or offer', review: 'reviews or popularity',
@@ -137,7 +202,12 @@ function claimProblems(
   for (const [name, phrases] of Object.entries(playbooks.claimWords)) {
     const kind = name as ClaimKind;
     const finder = phraseFinder(phrases);
-    const find = (text: string) => visible(openHashtags(text)).match(finder) ?? [];
+    const tagFinder = phraseFinder(phrases, true);
+    const find = (text: string) => {
+      const plain = visible(text);
+      return [...openHashtags(plain).match(finder) ?? [],
+        ...(plain.match(HASHTAG) ?? []).flatMap((tag) => openHashtags(tag).match(tagFinder) ?? [])];
+    };
     const found = texts.flatMap(find);
     if (found.length === 0) continue;
     if (kind === 'salesPromise') {
@@ -155,6 +225,8 @@ const NAMES: Record<Language, string> = { bangla: 'Bangla', english: 'English' }
 const LETTERS: Record<Language, RegExp> = {
   bangla: /\p{Script=Bengali}/u, english: /\p{Script=Latin}/u,
 };
+// Leaves out the invisible marks in emojis, and signs such as the one in the information emoji.
+const LETTERS_OF_A_SCRIPT = /(?![\p{Script=Inherited}\p{Script=Common}])[\p{L}\p{M}]/gu;
 const WORDS = /[\p{L}\p{M}\p{N}]+/gu;
 
 /** Words that may stay in the other script: the product's name, and names in other facts. */
@@ -178,7 +250,7 @@ function languageProblems(versions: Version[], { languages, facts }: CheckContex
     const counts = Object.entries(parts).map(([part, text]) => {
       const letters = (visible(text).replace(HASHTAG, '').replace(/(?:https?:\/\/|www\.)\S+/giu, '')
         .match(WORDS) ?? [])
-        .filter((word) => !names.has(word.toLowerCase())).join('').match(/[\p{L}\p{M}]/gu) ?? [];
+        .filter((word) => !names.has(word.toLowerCase())).join('').match(LETTERS_OF_A_SCRIPT) ?? [];
       const right = letters.filter((letter) => LETTERS[language].test(letter)).length;
       return { part, right, wrong: letters.length - right };
     });
@@ -214,16 +286,14 @@ function commonProblems(
 ): [rule: string, detail: string][] {
   const { facts } = context;
   const texts = versions.flatMap(({ parts, hashtags }) => [...Object.values(parts), ...hashtags]);
-  const allowed = allowedNumbers(facts);
-  const wrong = texts.flatMap((text) => numbersIn(text.replace(HASHTAG, ' ')))
-    .filter(({ key }) => !allowed.has(key));
+  const wrong = unknownNumbers(texts, facts);
   const known = new Set(publicFacts(facts).map(({ key }) => key));
   return [
     ...languageProblems(versions, context).map((detail): [string, string] => ['language', detail]),
     ...(factsUsed.every((key) => known.has(key)) ? [] : [['unknown_fact',
       '"factsUsed" lists something that is not one of the facts for ads. List only keys of those facts, and take out any text that relied on it.'] as [string, string]]),
     ...(wrong.length === 0 ? [] : [['number',
-      `The facts for ads do not give this number: ${quoted(wrong.map(({ written }) => written))}. Take it out, or use the exact number from a fact.`] as [string, string]]),
+      `The facts for ads do not give this number: ${quoted(wrong)}. Take it out, or use the exact number from a fact.`] as [string, string]]),
     ...claimProblems(texts, factsUsed, context).map((detail): [string, string] => ['claim_words', detail]),
   ];
 }

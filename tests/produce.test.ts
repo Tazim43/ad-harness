@@ -251,6 +251,30 @@ describe('checkAndFix', () => {
     expect(done.issues).toMatchObject([{ adId: 'test-1', rule: 'claims_not_checked' }]);
   });
 
+  test('a later round clears the mark when the claim check works again', async () => {
+    const { model, deps } = setup({ claims: [bad(), bad(), bad(), clean],
+      'rewrite-ad': [adReply('Angle test-1')], captions: [fixedCaption()] });
+    const done = await checkAndFix(state([ad('test-1', BAD), ad('test-2')]), deps);
+    expect(done.issues).toEqual([]);
+    expect(model.calls.at(-1)!.prompt).toContain('test-2');
+  });
+
+  test('a rewrite without a usable answer counts, and keeps the old item with its issues', async () => {
+    const { deps, labels } = setup({ claims: [{ issues: [claim('test-1')] }],
+      'rewrite-ad': Array.from({ length: 6 }, bad), 'rewrite-caption': Array.from({ length: 6 }, bad) });
+    const before = state([ad('test-1', BAD), ad('test-2')], [caption('test-1'), caption('test-2', BAD)]);
+    const done = await checkAndFix(before, deps);
+    expect([done.ads, done.captions]).toEqual([before.ads, before.captions]);
+    expect(done.issues!.map(({ adId, part, rule }) => [adId, part, rule])).toEqual([
+      ['test-1', 'ad', 'number'], ['test-2', 'caption', 'number'], ['test-1', 'ad', 'unsupported_claim']]);
+    expect(labels().filter((label) => label === 'claims')).toHaveLength(1);
+  });
+
+  test('a provider error in a rewrite stops the plan', async () => {
+    const { deps } = setup({ claims: [clean], 'rewrite-ad': [new ProviderError('No credit')] });
+    await expect(checkAndFix(state([ad('test-1', BAD), ad('test-2')]), deps)).rejects.toThrow(ProviderError);
+  });
+
   test('after a stop, the saved plan does not look checked and a rewritten ad still gets its caption', async () => {
     const first = setup({ claims: [clean], 'rewrite-ad': [adReply('Angle test-1')],
       captions: [new ProviderError('No credit')] });
@@ -293,11 +317,24 @@ describe('findUnsupportedClaims', () => {
     expect(system).toContain(playbooks.text['meta-policy']);
   });
 
-  test('drops unknown ads, and captions it was not given', async () => {
-    const { found } = await run([claim('test-9'), claim('test-1', 'caption'), claim('test-1')],
-      [ad('test-1')], []);
+  test.each([
+    ['an unknown ad', claim('test-9')],
+    ['a caption that was not sent', claim('test-1', 'caption')],
+    ['an ad when only its caption was sent', claim('test-2')],
+    ['the image when only the caption was sent', claim('test-2', 'image')],
+  ])('asks again when a finding is for %s', async (_, wrong) => {
+    const { model, deps } = setup({ claims: [{ issues: [wrong] }, { issues: [claim('test-1')] }] });
+    const found = await findUnsupportedClaims(deps, stateWith([]), [ad('test-1')], [caption('test-2')]);
+    expect(model.calls).toHaveLength(2);
     expect(found).toEqual([{ adId: 'test-1', part: 'ad', rule: 'unsupported_claim',
       detail: '"for work": No fact says this.' }]);
+  });
+
+  test('gives up, and loses nothing, when the findings stay unusable', async () => {
+    const wrong = { issues: [claim('test-1')] };
+    const { deps } = setup({ claims: [wrong, wrong, wrong] });
+    await expect(findUnsupportedClaims(deps, stateWith([]), [], [caption('test-1')]))
+      .rejects.toThrow(BadOutputError);
   });
 
   test('does not quote words that are not in the text, but keeps the problem', async () => {
