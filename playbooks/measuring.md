@@ -18,7 +18,7 @@ The tool works out the amounts from the settings above this text. Use its number
 
 ## The number that matters
 
-**Cost per order** is the money spent on ads divided by the orders that came from them. Compare it with **break-even**, the most the shop can pay for an order without losing money. Below break-even, the ads leave some profit. Above it, every order costs the shop money.
+**Cost per order** is the money spent on ads divided by the orders placed because of them. Compare it with **break-even**, the most the shop can pay for an order without losing money, with expected returns already taken off. Below break-even, the ads leave some profit. Above it, every order costs the shop money.
 
 Likes, views and cheap messages can look good while the shop loses money. Use them only to find where people drop out:
 
@@ -35,7 +35,8 @@ Likes, views and cheap messages can look good while the shop loses money. Use th
 - Wait for enough orders before judging. One good day or one bad day proves little.
 - Change one thing at a time, and not every day. Otherwise nobody can tell what helped.
 - Raise the budget in small steps and check the cost again before the next step.
-- Count delivered orders, not only placed ones, once deliveries are known.
+- Work out the cost per order from orders **placed**. Break-even already allows for returns, so do not take them off again.
+- Keep a separate count of delivered and returned orders. If the real return rate differs from the one in the plan, break-even must be worked out again with the real rate.
 - To choose winners, compare the cost per order of ads that have spent enough. Do not use likes.
 
 Never say that a result will continue or that a bigger budget will bring more sales. Say what the numbers show and what to check next.

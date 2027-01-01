@@ -44,6 +44,17 @@ describe('the shipped playbooks', () => {
     for (const [name, body] of Object.entries(text)) expect(body, name).toMatch(/^# /);
     expect(text.structure).not.toContain('twoStagesFrom:');
   });
+
+  // The model sees only the text, so a number repeated there goes stale when the setting is edited.
+  test.each(['structure', 'measuring', 'captions'] as const)(
+    'does not repeat the settings of %s in its text', async (name) => {
+      const { text, structure, measuring, limits } = await loadPlaybooks(shipped);
+      const settings = { structure, measuring, captions: limits }[name];
+      const numbers = JSON.stringify(settings).match(/\d+/g)!;
+      expect(numbers.length).toBeGreaterThan(0);
+      const inText = text[name].match(/\d+/g) ?? [];
+      expect(inText.filter((number) => numbers.includes(number))).toEqual([]);
+    });
 });
 
 describe('an edited playbook', () => {

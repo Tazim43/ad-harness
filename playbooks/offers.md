@@ -27,5 +27,5 @@ Suggest the smallest change that fixes the real problem. These are ideas to ask 
 - Be direct and kind about a weak offer. Say what is weak, why it matters, and what to try first.
 - Only the owner decides prices, discounts, gifts, free delivery and return rules. Never put one in an ad unless the owner has stated it.
 - A discount must be from a price the product was really sold at.
-- A discount comes out of the profit on every order. Mention this before suggesting one. Giving more is often safer than charging less.
+- A discount comes out of the profit on every order. Mention this before suggesting one. As a rule of thumb, not a proven fact, giving more is often safer than charging less.
 - Never promise that a change will bring sales. Say it is worth testing.

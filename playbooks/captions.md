@@ -5,7 +5,7 @@ sources:
   - https://www.facebook.com/business/ads-guide/update/image/facebook-feed/outcome-sales
   - https://www.facebook.com/business/ads-guide/update/image/instagram-stream/outcome-sales
   - https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media.md
-# The longest text allowed, in characters.
+# The longest text allowed, in characters. The first two follow the lengths Meta suggests.
 limits:
   primaryText: 125   # Meta suggests 50-150 on the Facebook feed and 125 on the Instagram feed
   headline: 27       # Meta suggests 27 on the Facebook feed and 40 on the Instagram feed
@@ -18,14 +18,14 @@ limits:
 ## Ad text
 
 - Put the reason to care in the first line. Do not open with the shop's name or a greeting.
-- Stay within 125 characters, and 27 for the headline. These follow the lengths Meta suggests, so that text is less likely to be cut off.
+- Keep the text and the headline within the lengths the tool gives you. Shorter text is less likely to be cut off.
 - The headline says what it is or why it matters. It does not repeat the first line.
 - Use the exact price and details the owner gave.
 
 ## Captions
 
 - **Opening line:** a small scene, a real question buyers ask, or a plain surprising fact.
-- **Body:** 2 to 5 short lines, usually under 500 characters. Add a detail the picture cannot show: size, feel, use, care or delivery.
+- **Body:** 2 to 5 short lines, far shorter than the longest length allowed. Add a detail the picture cannot show: size, feel, use, care or delivery.
 - **Call to action:** one clear step that fits how the shop takes orders.
 - **Hashtags:** 3 to 5 that describe the product, its use or the place. Instagram accepts at most 30, but many looks like spam.
 - One or two emojis at most, and only if they fit the shop.

@@ -37,7 +37,7 @@ Meta bans deceptive tactics used for gain. Its pages name misleading prices, end
 - Do not claim to cure, heal or remove diseases such as diabetes or cancer.
 - Do not promise a result by a certain day, or use extreme claims.
 - Do not sell skin whitening or bleaching that changes skin colour for good.
-- Ads for weight loss products and cosmetic procedures must be shown only to people aged 18 or over.
+- Ads for weight loss or weight gain products, including supplements, and for cosmetic procedures must be shown only to people aged 18 or over.
 
 **Before-and-after images:** Meta's rules depend on the product and have changed. The version we read allows them for cosmetic procedures shown to adults. An earlier version barred side-by-side weight-loss pictures. This tool never asks for before-and-after images, because a generated one would be fake.
 

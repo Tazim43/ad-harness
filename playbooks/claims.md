@@ -15,18 +15,23 @@ claimWords:
     - clearance sale
     - price drop
     - special offer
+    - special offers
     - buy one get one
     - ছাড়
     - ছাড়ের
     - মূল্যছাড়
     - মূল্যছাড়ে
+    - মূল্যছাড়ের
     - "% ছাড়ে"
     - টাকা ছাড়ে
     - বিশেষ ছাড়ে
     - ডিসকাউন্ট
     - ডিসকাউন্টে
+    - ডিসকাউন্টের
     - অর্ধেক দামে
     - বিশেষ অফার
+    - বিশেষ অফারে
+    - বিশেষ অফারের
     - অফার চলছে
     - একটা কিনলে একটা ফ্রি
     - একটি কিনলে একটি ফ্রি
@@ -38,31 +43,46 @@ claimWords:
     - customer review
     - customer reviews
     - five star
+    - five-star
     - 5 star
     - 5-star
     - top rated
+    - top-rated
     - highly rated
     - best seller
+    - best-seller
+    - best selling
     - best-selling
     - bestseller
     - trusted by
     - রিভিউ
     - রিভিউতে
+    - রিভিউয়ের
+    - রিভিউগুলো
     - কাস্টমাররা বলছেন
     - কাস্টমারদের পছন্দ
+    - কাস্টমারদের পছন্দের
     - সন্তুষ্ট কাস্টমার
+    - সন্তুষ্ট কাস্টমাররা
+    - সন্তুষ্ট কাস্টমারের
     - সন্তুষ্ট গ্রাহক
+    - সন্তুষ্ট গ্রাহকরা
+    - সন্তুষ্ট গ্রাহকের
     - হাজারো কাস্টমার
+    - হাজারো কাস্টমারের
     - হাজারো গ্রাহক
+    - হাজারো গ্রাহকের
     - ফাইভ স্টার
     - ৫ স্টার
     - বেস্ট সেলার
+    - বেস্ট সেলিং
     - সবচেয়ে বেশি বিক্রি
   scarcity:
     - only a few left
     - few left
     - limited stock
-    - limited time
+    - limited time offer
+    - limited time only
     - while stocks last
     - while stock lasts
     - selling fast
@@ -72,11 +92,12 @@ claimWords:
     - last few pieces
     - ends today
     - ends tonight
-    - hurry
+    - hurry up
     - স্টক সীমিত
     - সীমিত স্টক
-    - সীমিত সময়
-    - সীমিত সময়ের
+    - সীমিত স্টকের
+    - সীমিত সময়ের জন্য
+    - সীমিত সময়ের অফার
     - স্টক শেষ হওয়ার আগেই
     - স্টক প্রায় শেষ
     - দ্রুত শেষ হয়ে যাচ্ছে
@@ -95,12 +116,18 @@ claimWords:
     - risk free
     - risk-free
     - গ্যারান্টি
+    - গ্যারান্টির
+    - গ্যারান্টিতে
     - গ্যারান্টিসহ
     - গ্যারান্টেড
     - ওয়ারেন্টি
+    - ওয়ারেন্টির
+    - ওয়ারেন্টিতে
     - ওয়ারেন্টিসহ
     - টাকা ফেরত
+    - টাকা ফেরতের
     - মূল্য ফেরত
+    - মূল্য ফেরতের
   salesPromise:
     - you will get orders
     - you will get sales

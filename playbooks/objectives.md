@@ -10,6 +10,8 @@ sources:
   - https://developers.facebook.com/documentation/ads-commerce/marketing-api/ad-creative/messaging-ads/click-to-instagram
   - https://developers.facebook.com/docs/marketing-api/adset/destination_type/
 # What to choose in Ads Manager, by goal and by where people order.
+# A shop that wants messages but sells on a website sends people to Messenger.
+# Which buttons each location offers was not verified with Meta.
 objectives:
   orders:
     messenger: { objective: Sales, conversionLocation: Messenger, callToActions: [Send message] }
@@ -34,20 +36,20 @@ objectives:
 
 The objective tells Meta what kind of person to look for. The tool picks it from the table above this text. Explain the choice in one plain line, and do not suggest a different one.
 
-- **Sales:** people likely to buy. Used when the goal is orders.
-- **Engagement:** people likely to start a chat. Used when the goal is messages, and for orders by Instagram message. Meta's own pages disagree on whether Sales works with Instagram messages.
-- **Leads, with Calls:** people likely to phone. Used when orders or questions come by phone. Ads Manager calls a person who contacts you a lead.
+- **Sales:** people likely to buy.
+- **Engagement:** people likely to start a chat. It can also bring orders by chat. Meta's own pages disagree on whether Sales works with Instagram messages, so Engagement is the safer choice there.
+- **Leads, with Calls:** people likely to phone, to order or to ask. Ads Manager calls a person who contacts you a lead.
 - **Awareness:** people likely to remember the ad. It is not built to bring orders. If the owner needs sales now, say so.
 
 ## Good to know
 
 - Messages are not orders. When the shop sells by chat, count the orders from those chats.
-- Sales through a website needs Meta's tracking on the site, so that Meta can see orders. Ask the owner whether it is set up.
-- With Sales and Messenger, asking Meta to look for buyers has a condition: the Page must first have sent Meta more than 5 purchases in 30 days. A new shop may need to choose conversations until then.
-- When the goal is messages but the shop sells on a website, people are sent to Messenger.
+- Sales through a website needs Meta's tracking on the site, so that Meta can see orders. Tell the owner to check that it is set up before spending money.
+- With Sales and Messenger, asking Meta to look for buyers has a condition: the Page must first have sent Meta enough purchases in the last 30 days, about 5 or more, depending on the setup. A new shop may need to choose conversations until then.
+- If the chosen location is not where the shop usually takes orders, tell the owner, so someone is there to answer.
 
 ## What was checked
 
-Objective names, button names and most locations were read in Meta's Ads Guide. The exact name on screen for **Instagram messages** is **checked: not verified**. Meta's developer pages confirm that such ads exist for Engagement, but the Ads Guide page does not list the location. Tell the owner to choose messaging apps and then Instagram, if their Ads Manager shows it.
+Objective names, button names and most locations were read in Meta's Ads Guide. Which **buttons are offered for each location** is **checked: not verified**, because the guide lists buttons by objective only. The exact name on screen for **Instagram messages** is **checked: not verified**. Meta's developer pages confirm that such ads exist for Engagement, but the Ads Guide page does not list the location. Tell the owner to choose messaging apps and then Instagram, if their Ads Manager shows it.
 
 Screens differ between accounts and change often. If a name is missing, choose the closest one. Some buttons may not be offered for every kind of business.

@@ -30,15 +30,12 @@ These show the thinking. Do not copy them. Find the question that matters for th
 
 | Product | Weak question | Better question | What the answer changes |
 |---|---|---|---|
-| Handbag | What are its features? | What do people ask in messages before they order? | Which worry the first ad answers |
 | Children's toy | Who is it for? | Do parents buy it for their own child, or do others buy it as a gift? | Gift ads or everyday ads |
-| Face cream | Is it good quality? | Can you show papers or an ingredient list if a buyer asks? | Whether ads may talk about safety |
 | Homemade food | Do you deliver? | How far can it travel and still be fresh? | The area the ads cover |
 | Phone accessory | Why is yours better? | Buyers can find similar ones cheaper. Why did your last buyers choose yours? | The main reason in the ads |
 | Clothing | What sizes do you have? | When something comes back, what is usually wrong: size, colour or cloth? | What the ad must make clear first |
-| Furniture | What is your budget? | How long do people think before buying, and do they want to see it first? | Ask for an order, or for a message or visit |
+| Furniture | Is it comfortable? | How long do people think before buying, and do they want to see it first? | Ask for an order, or for a message or visit |
 | Repair or beauty service | What do you offer? | How many more customers could you serve in a week? | How much to spend |
-| Online course | Is it popular? | What could a past student do afterwards that they could not do before? | A true result the ads can show |
 
 ## Signs that something is wrong
 

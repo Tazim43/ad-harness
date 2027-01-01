@@ -21,7 +21,7 @@ assumedReturnRatePercent: 15                        # a starting guess
 
 The tool chooses the stages and budgets from the settings above this text. Explain them to the owner. Do not change them.
 
-**The numbers are starting guesses, not market data.** This includes an ad cost of 10 to 30 percent of the price per order, a 15 percent return rate, and the limits for using two or three stages. Call them estimates whenever you mention them. The owner's own past results are always better.
+**The numbers are starting guesses, not market data.** This includes the ad cost per order taken from the price, the assumed return rate, and the limits for using two or three stages. Use only the figures the tool gives you, and call them estimates whenever you mention them. The owner's own past results are always better.
 
 ## Why there are stages
 
