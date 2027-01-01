@@ -211,10 +211,14 @@ export function readAnswer(
   }
 }
 
+/** The answer in plain words, also for a choice, which is stored as a code. */
+export function answerText(fact: Fact): string {
+  return (FIELDS as Record<string, Field | undefined>)[fact.key]?.choices?.[fact.text] ?? fact.text;
+}
+
 /** One line for the user, with plain words in place of stored codes. */
 export function describeFact(fact: Fact): string {
-  const field = (FIELDS as Record<string, Field | undefined>)[fact.key];
-  const shown = fact.key === 'currency' ? currencyName(fact.text) : field?.choices?.[fact.text] ?? fact.text;
+  const shown = fact.key === 'currency' ? currencyName(fact.text) : answerText(fact);
   return `${fact.label}: ${shown}`;
 }
 

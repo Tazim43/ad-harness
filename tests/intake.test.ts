@@ -208,6 +208,8 @@ describe('a turn', () => {
     const { model } = await finished(['5000'],
       { questions: [turn(q('budget')), DONE] }, { facts: without('budget') });
     const { prompt, system } = model.calls[0]!;
+    // The ad writer reads the question beside its answer.
+    expect(prompt).toMatch(/question for the ads must not name[^.]*cost[^.]*supplier/);
     expect(prompt).toContain('Leather bag');
     expect(prompt).toContain('- budget: Total budget for the whole campaign');
     expect(prompt).toContain('10% to 30% of the price');

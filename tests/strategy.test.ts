@@ -58,11 +58,12 @@ function setup(replies: Record<string, unknown[]>, books = playbooks) {
   return { model, deps };
 }
 
-const REVIEW = {
+const BUYERS = {
   buyers: [{ who: 'Office workers', why: 'They carry a laptop.' }],
   objections: [{ objection: 'Is it real leather?', answer: 'Show it close up.' }],
-  concerns: [] as string[],
 };
+const CONCERNS = { concerns: [] as string[] };
+const REVIEW = { ...BUYERS, ...CONCERNS, warnings: [] as string[] };
 const campaign = (stage: string, more: object = {}) => ({
   stage,
   audience: { description: 'Adults who carry work things', ageMin: 22, ageMax: 45, interests: ['Handbags'] },
@@ -99,10 +100,11 @@ describe('calculateNumbers', () => {
 });
 
 describe('writeReview', () => {
-  const review = async (facts: Fact[], answer: object = REVIEW) => {
-    const { model, deps } = setup({ review: [answer] });
+  const review = async (facts: Fact[], answer: object = CONCERNS) => {
+    const { model, deps } = setup({ buyers: [BUYERS], review: [answer] });
     const result = await writeReview(deps, stateWith(facts), numbersFor(facts));
-    return { result, model, prompt: model.calls[0]!.prompt, system: model.calls[0]!.system };
+    const call = (label: string) => model.calls.find((one) => one.label === label)!;
+    return { result, model, buyers: call('buyers'), prompt: call('review').prompt, system: call('review').system };
   };
 
   const pastSpend = (amount: number, orders: number) => [
@@ -181,7 +183,7 @@ describe('writeReview', () => {
   });
 
   const reviewWith = async (facts: Fact[], books: Playbooks) => {
-    const { deps } = setup({ review: [REVIEW] }, books);
+    const { deps } = setup({ buyers: [BUYERS], review: [CONCERNS] }, books);
     const numbers = calculateNumbers(facts, books) as Numbers;
     return (await writeReview(deps, stateWith(facts), numbers)).warnings;
   };
@@ -245,11 +247,11 @@ describe('writeReview', () => {
 
   test('keeps the concerns of the model apart from the warnings', async () => {
     expect((await review(FACTS)).result.warnings).toEqual([]);
-    const { result } = await review(FACTS, { ...REVIEW, concerns: ['Nothing sets it apart.', ' '] });
+    const { result } = await review(FACTS, { concerns: ['Nothing sets it apart.', ' '] });
     expect(result.concerns).toEqual(['Nothing sets it apart.']);
     expect(result.warnings).toEqual([]);
-    expect(result.buyers).toEqual(REVIEW.buyers);
-    expect(result.objections).toEqual(REVIEW.objections);
+    expect(result.buyers).toEqual(BUYERS.buyers);
+    expect(result.objections).toEqual(BUYERS.objections);
   });
 
   test('gives the model formatted figures and marked facts', async () => {
@@ -273,8 +275,32 @@ describe('writeReview', () => {
       expect(system).toContain(playbooks.text[name]);
     }
     expect(system).toMatch(/Never promise/);
-    expect(system).toMatch(/language/);
+    expect(system).toContain('Write every text in English');
   });
+
+  test('the buyers request sees only public facts and unconfirmed photo details', async () => {
+    const facts = [...FACTS,
+      { key: 'extra:1', label: 'Seen in the photo', text: 'brown strap', source: 'photo' as const },
+      { ...fact('extra:2', 'Bought from Example Traders'), private: true }];
+    const { buyers, prompt } = await review(facts);
+    const schema = (one: typeof buyers) => Object.keys(z.toJSONSchema(one.schema).properties!);
+    expect(schema(buyers)).toEqual(['buyers', 'objections']);
+    expect(buyers.prompt).toContain('Leather bag');
+    expect(buyers.prompt).toContain('$1,000.00');
+    expect(buyers.prompt).toMatch(/not confirmed[\s\S]*brown strap/);
+    expect(buyers.prompt).not.toMatch(/Example Traders|\$450|\$380|18,000|I want to sell/);
+    expect(prompt).toContain('Example Traders');
+  });
+
+  test.each([['I want to sell bags', 'English'], ['আমি ব্যাগ বেচতে চাই', 'Bangla']])(
+    'writes in the language of "%s" without passing it on', async (idea, language) => {
+      const { model, deps } = setup({ buyers: [BUYERS], review: [CONCERNS], strategy: [THREE] });
+      const state = stateWith(FACTS, { idea });
+      await writeReview(deps, state, numbersFor(FACTS));
+      await writeStrategy(deps, state, numbersFor(FACTS));
+      for (const { system } of model.calls) expect(system).toContain(`Write every text in ${language}`);
+      for (const { label, prompt } of model.calls) expect(prompt.includes(idea)).toBe(label === 'review');
+    });
 });
 
 describe('writeStrategy', () => {
@@ -360,6 +386,71 @@ describe('writeStrategy', () => {
     expect(prompt).toContain('Talk to students too');
     expect(prompt).toContain('Because of scale.');
     expect(prompt).toContain('Adults who carry work things');
+    expect(system).toMatch(/never repeat[^.]*figure/i);
+  });
+
+  test('the model sees public facts, buyers and purposes, but no figures of the plan', async () => {
+    const { deps, model } = setup({ strategy: [THREE] });
+    const facts = [...FACTS, { ...fact('extra:2', 'Bought from Example Traders'), private: true }];
+    await writeStrategy(deps, stateWith(facts, {
+      review: { ...REVIEW, concerns: ['Weak offer'], warnings: ['Small budget'] },
+    }), numbersFor(facts));
+    const { prompt } = model.calls[0]!;
+    for (const shown of ['Leather bag', '$1,000.00', 'Office workers', 'Is it real leather?',
+      'Get orders', 'WhatsApp', 'Send WhatsApp message', 'already showed interest', 'test, scale, warm']) {
+      expect(prompt).toContain(shown);
+    }
+    expect(prompt).not.toMatch(
+      /Example Traders|Weak offer|Small budget|I want to sell|\$450|\$380|\$100\.|\$300|18,000|5,400|15%/);
+  });
+
+  describe('structureWhy comes from code', () => {
+    const why = async (facts: Fact[], stages: string[], books = playbooks) => {
+      const { deps } = setup({ strategy: [reply(...stages)] }, books);
+      const numbers = calculateNumbers(facts, books);
+      if (numbers === 'need_cost_ceiling') throw new Error('no numbers');
+      return (await writeStrategy(deps, stateWith(facts), numbers)).structureWhy;
+    };
+    const budget = (amount: number, shown: string) => withFacts(fact('budget', shown, amount));
+
+    test('one campaign for a small budget', async () => {
+      const text = await why(budget(300000, '$3,000.00'), ['single']);
+      expect(text).toContain('One order could cost up to $300.00 in ads (an estimate)');
+      expect(text).toContain('your budget of $3,000.00 covers about 10 orders (an estimate)');
+      expect(text).toMatch(/one campaign/);
+      expect(text).toContain('20 expected orders');
+    });
+
+    test('two campaigns, and why not three', async () => {
+      const text = await why(budget(900000, '$9,000.00'), ['test', 'scale']);
+      expect(text).toContain('about 30 orders (an estimate)');
+      expect(text).toMatch(/two campaigns[\s\S]*\$3,600\.00[\s\S]*\$5,400\.00/);
+      expect(text).toContain('60 expected orders');
+    });
+
+    test('three campaigns', async () => {
+      const text = await why(FACTS, ['test', 'scale', 'warm']);
+      expect(text).toMatch(/three campaigns[\s\S]*\$5,400\.00[\s\S]*\$9,000\.00[\s\S]*\$3,600\.00/);
+    });
+
+    test('a cost from past results is no estimate, but the number of orders is', async () => {
+      const text = await why(withFacts(
+        fact('pastSpend', '$500.00', 50000), fact('pastOrders', '2', 2)), ['test', 'scale', 'warm']);
+      expect(text).toContain('Your past ads cost $250.00 for each order, so');
+      expect(text).toContain('about 72 orders (an estimate)');
+    });
+
+    test('names the real reason when a split would leave a part too small', async () => {
+      const books = { ...playbooks, structure: { ...playbooks.structure, minOrdersPerStage: 30 } };
+      const text = await why(budget(900000, '$9,000.00'), ['single'], books);
+      expect(text).toContain('about 30 orders');
+      expect(text).toMatch(/too small/);
+      expect(text).not.toContain('20 expected orders');
+    });
+
+    test('a budget below one order', async () => {
+      expect(await why(budget(10000, '$100.00'), ['single'])).toContain('less than one order (an estimate)');
+    });
   });
 
   test('makes no exception for data without a change request', async () => {
@@ -413,7 +504,7 @@ describe('saved plans', () => {
   test('keeps review and strategy, and still loads a plan without them', async () => {
     const created = await store.create(new Date());
     expect(await store.load(created.id)).toEqual(created);
-    const { deps } = setup({ review: [REVIEW], strategy: [THREE] });
+    const { deps } = setup({ buyers: [BUYERS], review: [CONCERNS], strategy: [THREE] });
     const numbers = numbersFor(FACTS);
     const state = stateWith(FACTS, { id: created.id });
     const saved: PlanState = {
@@ -425,6 +516,12 @@ describe('saved plans', () => {
     expect(await store.load(created.id)).toEqual(saved);
 
     const strategy = saved.strategy!;
+    // A plan from before this field was added.
+    const { structureWhy, ...older } = strategy;
+    expect(structureWhy).not.toBe('');
+    await writeFile(join(store.dir(created.id), 'state.json'), JSON.stringify({ ...saved, strategy: older }));
+    expect((await store.load(created.id)).strategy).toEqual({ ...older, structureWhy: '' });
+
     const bad = (change: object) => PlanStateSchema.safeParse({ ...saved, ...change }).success;
     expect(bad({ review: { ...saved.review, more: 1 } })).toBe(false);
     expect(bad({ review: { ...saved.review, concerns: undefined } })).toBe(false);

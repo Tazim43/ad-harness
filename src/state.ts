@@ -3,6 +3,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { loadPhoto } from './photo.js';
+import type { Ad, Issue, Language } from './steps/ads.js';
+import type { Caption } from './steps/captions.js';
 import type { Numbers, Review } from './steps/review.js';
 import type { Strategy } from './steps/strategy.js';
 
@@ -77,7 +79,43 @@ const StrategySchema: z.ZodType<Strategy> = z.strictObject({
     }),
     why: z.string(),
   })),
+  // Empty in a plan from before this field.
+  structureWhy: z.string().default(''),
   winnerRule: z.string().nullable(),
+});
+
+const LanguageSchema: z.ZodType<Language> = z.enum(['bangla', 'english']);
+
+const AdSchema: z.ZodType<Ad> = z.strictObject({
+  id: z.string(),
+  stage: StageNameSchema,
+  customerType: z.string(),
+  angle: z.string(),
+  copy: z.array(z.strictObject({
+    language: LanguageSchema, primaryText: z.string(), headline: z.string(),
+  })),
+  callToAction: z.string(),
+  scene: z.string(),
+  factsUsed: z.array(z.string()),
+});
+
+const CaptionSchema: z.ZodType<Caption> = z.strictObject({
+  adId: z.string(),
+  versions: z.array(z.strictObject({
+    language: LanguageSchema,
+    opening: z.string(),
+    body: z.string(),
+    callToAction: z.string(),
+    hashtags: z.array(z.string()),
+  })),
+  factsUsed: z.array(z.string()),
+});
+
+const IssueSchema: z.ZodType<Issue> = z.strictObject({
+  adId: z.string(),
+  part: z.enum(['ad', 'caption', 'image']),
+  rule: z.string(),
+  detail: z.string(),
 });
 
 // Strict, so that a field this version does not know is never dropped without a word.
@@ -102,6 +140,10 @@ export const PlanStateSchema = z.strictObject({
   skipped: z.array(z.string()).optional(),
   review: ReviewSchema.optional(),
   strategy: StrategySchema.optional(),
+  ads: z.array(AdSchema).optional(),
+  captions: z.array(CaptionSchema).optional(),
+  /** Problems that are still there after the rewrites. */
+  issues: z.array(IssueSchema).optional(),
 });
 export type PlanState = z.infer<typeof PlanStateSchema>;
 
