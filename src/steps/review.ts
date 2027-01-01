@@ -22,6 +22,9 @@ export interface Numbers {
 export interface Review {
   buyers: { who: string; why: string }[];
   objections: { objection: string; answer: string }[];
+  /** The model's own doubts about the offer. */
+  concerns: string[];
+  /** Written by code only, so every figure in them is calculated. */
   warnings: string[];
 }
 
@@ -60,33 +63,56 @@ const guessedBreakEven = (facts: Fact[]) =>
 /** The warnings that follow from the numbers, worded here so that every figure is right. */
 function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): string[] {
   const money = (minor: number) => formatMoney(minor, currencyOf(facts));
-  const { expected, expectedOrders, breakEven: most } = numbers;
+  const { expected, expectedOrders, breakEven: most, warnings } = numbers;
   const offer = offerNumbers(facts);
-  const guessed = guessedBreakEven(facts);
-  const cost = expected.source === 'estimate'
-    ? `an estimated ${money(expected.high)} for one order`
-    : `${money(expected.high)} for one order, as your past ads did`;
+  const guess = guessedBreakEven(facts) ? ' (an estimate)' : '';
+  const ranged = expected.low < expected.high;
+  const cost = expected.source === 'calculated'
+    ? `Your past ads cost ${money(expected.high)} for each order`
+    : ranged
+      ? `One order could cost up to ${money(expected.high)} in ads (estimates run from `
+        + `${money(expected.low)} to ${money(expected.high)}, and the plan uses the high end)`
+      : `One order is estimated to cost ${money(expected.high)} in ads`;
   const alsoCheck = offer.sellerDelivery > 0 ? 'let the customer pay for delivery or find a cheaper courier'
     : offer.returnRateBp > 0 ? 'cut down returned orders'
     : 'make the offer stronger, for example with a set of two';
+  const fix = `raise the price or lower the product cost, or ${alsoCheck}`;
 
-  return numbers.warnings.map((warning) => {
-    if (warning === 'tiny_budget') {
-      const orders = expectedOrders === 0 ? 'less than one order'
-        : expectedOrders === 1 ? 'about 1 order' : `about ${expectedOrders} orders`;
-      return `Your budget of ${money(getFact(facts, 'budget')!.value!)} is small. At ${cost}, it `
-        + `covers ${orders} (an estimate). That is too few to judge an ad fairly, which takes about `
-        + `${playbooks.structure.tinyBudgetOrders}. To fix this, raise the budget. If you cannot, do `
-        + 'not judge the ads from this run alone.';
-    }
-    const limit = `${guessed ? 'estimated ' : ''}break-even cost of ${money(most)} per order`;
-    if (warning === 'loses_before_ads') {
-      return `Every order loses money before any ad is paid for: the ${limit} leaves nothing for `
-        + `ads. Before spending, raise the price or lower the product cost, or ${alsoCheck}.`;
-    }
-    return `These ads are likely to lose money. At ${cost}, you would pay as much as or more than `
-      + `the ${limit}. First try a higher price or a lower product cost, or ${alsoCheck}.`;
-  });
+  const out: string[] = [];
+  const losing = warnings.includes('loses_before_ads') || warnings.includes('cost_above_break_even');
+  if (warnings.includes('loses_before_ads')) {
+    const left = most === 0
+      ? `Each order only just covers its costs${guess}, with expected returns already allowed for, `
+        + 'so nothing is left for ads.'
+      : `You lose about ${money(Math.abs(most))}${guess} on each order placed, before any ad is `
+        + 'paid for, with expected returns already allowed for.';
+    out.push(`${left} Before spending on ads, ${fix}.`);
+  } else if (losing) {
+    // With break-even inside the range, some of the estimates still leave a profit.
+    const chance = most > expected.low ? 'could' : 'are likely to';
+    out.push(`These ads ${chance} lose money. ${cost}. The most you can spend on ads per order `
+      + 'without losing money, with expected returns already allowed for, is '
+      + `${money(most)}${guess}. First ${fix}.`);
+  }
+
+  const pastSpend = getFact(facts, 'pastSpend')?.value ?? 0;
+  if (pastSpend > 0 && getFact(facts, 'pastOrders')?.value === 0) {
+    out.push(`Your past ads cost ${money(pastSpend)} and brought no orders, so they could not be `
+      + 'used to work out a cost per order. Before spending again, check what stopped people, such '
+      + 'as the price, the offer or slow replies.');
+  }
+
+  if (warnings.includes('tiny_budget')) {
+    const orders = expectedOrders === 0 ? 'less than one order'
+      : expectedOrders === 1 ? 'about 1 order' : `about ${expectedOrders} orders`;
+    const advice = losing
+      ? 'Fix the offer first, and do not put more money into ads until then.'
+      : 'To fix this, raise the budget. If you cannot, do not judge the ads from this run alone.';
+    out.push(`Your budget of ${money(getFact(facts, 'budget')!.value!)} is small. ${cost}, so it `
+      + `covers ${orders} (an estimate). That is too few to judge an ad fairly, which takes about `
+      + `${playbooks.structure.tinyBudgetOrders}. ${advice}`);
+  }
+  return out;
 }
 
 /** The figures as text. The model never sees an amount that it would have to convert. */
@@ -160,13 +186,13 @@ const schema = z.object({
     objection: text.describe('What stops this buyer from ordering'),
     answer: text.describe('How to answer it using only known facts, or what the owner should find out'),
   })),
-  warnings: z.array(z.string()).describe('Weak points of the offer itself. Empty if there are none'),
+  concerns: z.array(z.string()).describe('Weak points of the offer itself. Empty if there are none'),
 });
 
 /** Who buys, what stops them, and what is weak. Warnings about the numbers come from code. */
 export async function writeReview(deps: Deps, state: PlanState, numbers: Numbers): Promise<Review> {
   const fromNumbers = numberWarnings(state.facts, numbers, deps.playbooks);
-  const { buyers, objections, warnings } = await askModel(deps.model, {
+  const { buyers, objections, concerns } = await askModel(deps.model, {
     label: 'review',
     system: plannerSystem(
       'Review the product and the offer before any ad is written. Be direct and kind.', deps.playbooks),
@@ -185,6 +211,7 @@ Give the likely buyers, what may stop them, and any weak points of the offer.`,
   });
   return {
     buyers, objections,
-    warnings: [...fromNumbers, ...warnings.map((warning) => warning.trim()).filter(Boolean)],
+    concerns: concerns.map((concern) => concern.trim()).filter(Boolean),
+    warnings: fromNumbers,
   };
 }

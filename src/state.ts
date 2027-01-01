@@ -57,6 +57,7 @@ const NumbersSchema: z.ZodType<Numbers> = z.strictObject({
 const ReviewSchema: z.ZodType<Review> = z.strictObject({
   buyers: z.array(z.strictObject({ who: z.string(), why: z.string() })),
   objections: z.array(z.strictObject({ objection: z.string(), answer: z.string() })),
+  concerns: z.array(z.string()),
   warnings: z.array(z.string()),
 });
 
