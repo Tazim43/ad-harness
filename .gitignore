@@ -1,0 +1,7 @@
+node_modules
+dist
+/plans
+evals/out
+.env
+.superpowers
+.claude/settings.local.json
