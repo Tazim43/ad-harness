@@ -3,6 +3,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { loadPhoto } from './photo.js';
+import type { Numbers, Review } from './steps/review.js';
+import type { Strategy } from './steps/strategy.js';
 
 const FactSchema = z.strictObject({
   key: z.string(),
@@ -16,6 +18,67 @@ const FactSchema = z.strictObject({
 const StepSchema = z.enum(
   ['intake', 'review', 'strategy', 'approval', 'ads', 'checks', 'done']);
 export type Step = z.infer<typeof StepSchema>;
+
+/** The youngest and oldest age a saved or new audience may have. */
+export const MIN_AGE = 18;
+export const MAX_AGE = 65;
+
+const StageNameSchema = z.enum(['single', 'test', 'scale', 'warm']);
+
+const NumbersSchema: z.ZodType<Numbers> = z.strictObject({
+  breakEven: z.int(),
+  expected: z.strictObject({
+    low: z.int(),
+    high: z.int(),
+    source: z.enum(['calculated', 'estimate']),
+    note: z.string().optional(),
+  }),
+  expectedOrders: z.int(),
+  stages: z.array(z.strictObject({
+    name: StageNameSchema,
+    budget: z.int(),
+    days: z.int(),
+    dailyBudget: z.int(),
+    newAds: z.int(),
+    winnerSlots: z.int(),
+  })),
+  warnings: z.array(z.enum(['tiny_budget', 'cost_above_break_even', 'loses_before_ads'])),
+  rules: z.array(z.strictObject({
+    stage: StageNameSchema,
+    stopSpend: z.int(),
+    stopCostPerOrder: z.int(),
+    judgeAfterOrders: z.int(),
+    raiseCostPerOrder: z.int(),
+    raiseAfterOrders: z.int(),
+    raiseByPercent: z.int(),
+  })),
+});
+
+const ReviewSchema: z.ZodType<Review> = z.strictObject({
+  buyers: z.array(z.strictObject({ who: z.string(), why: z.string() })),
+  objections: z.array(z.strictObject({ objection: z.string(), answer: z.string() })),
+  concerns: z.array(z.string()),
+  warnings: z.array(z.string()),
+});
+
+const AgeSchema = z.int().min(MIN_AGE).max(MAX_AGE);
+
+const StrategySchema: z.ZodType<Strategy> = z.strictObject({
+  numbers: NumbersSchema,
+  campaigns: z.array(z.strictObject({
+    stage: StageNameSchema,
+    choice: z.strictObject({
+      objective: z.string(),
+      conversionLocation: z.string(),
+      callToActions: z.array(z.string()),
+    }),
+    audience: z.strictObject({
+      description: z.string(), ageMin: AgeSchema, ageMax: AgeSchema, interests: z.array(z.string()),
+    }),
+    why: z.string(),
+  })),
+  winnerRule: z.string().nullable(),
+});
 
 // Strict, so that a field this version does not know is never dropped without a word.
 // A task that stores something new adds its optional field here.
@@ -37,6 +100,8 @@ export const PlanStateSchema = z.strictObject({
   photoChecked: z.boolean().optional(),
   /** Core keys and extra questions the user chose not to answer. */
   skipped: z.array(z.string()).optional(),
+  review: ReviewSchema.optional(),
+  strategy: StrategySchema.optional(),
 });
 export type PlanState = z.infer<typeof PlanStateSchema>;
 
