@@ -7,6 +7,10 @@ export interface Ui {
   ask(question: string): Promise<string>;
   /** Gives the position of the chosen option, counted from 0. */
   choose(question: string, options: string[]): Promise<number>;
+  /** Like `choose`, but also gives what `other` makes of a typed text, such as a command. */
+  chooseOr<T extends string>(
+    question: string, options: string[], other: (typed: string) => T | undefined,
+  ): Promise<number | T>;
 }
 
 /** The user pressed Ctrl-C or Ctrl-D, or the input ended. */
@@ -17,7 +21,8 @@ export class StoppedError extends Error {
   }
 }
 
-/** A stand-in for tests: a string answers `ask`, a number answers `choose`. */
+/** A stand-in for tests: a string answers `ask`, a number answers `choose`, and
+ * `chooseOr` takes either. */
 export class ScriptedUi implements Ui {
   readonly said: string[] = [];
   readonly asked: string[] = [];
@@ -37,8 +42,16 @@ export class ScriptedUi implements Ui {
     return answer;
   }
 
-  async choose(question: string, options: string[]): Promise<number> {
+  choose(question: string, options: string[]): Promise<number> {
+    return this.chooseOr<never>(question, options, () => undefined);
+  }
+
+  async chooseOr<T extends string>(
+    question: string, options: string[], other: (typed: string) => T | undefined,
+  ): Promise<number | T> {
     const answer = this.next(question);
+    const meaning = typeof answer === 'string' ? other(answer) : undefined;
+    if (meaning !== undefined) return meaning;
     if (typeof answer !== 'number' || options[answer] === undefined) {
       throw new Error(`Needs an option from 0 to ${options.length - 1}, not ${answer}: ${question}`);
     }
@@ -105,11 +118,20 @@ export class TerminalUi implements Ui {
     return [first, ...this.lines.splice(0)].join('\n');
   }
 
-  async choose(question: string, options: string[]): Promise<number> {
+  choose(question: string, options: string[]): Promise<number> {
+    return this.chooseOr<never>(question, options, () => undefined);
+  }
+
+  async chooseOr<T extends string>(
+    question: string, options: string[], other: (typed: string) => T | undefined,
+  ): Promise<number | T> {
     const list = options.map((option, index) => `  ${index + 1}. ${option}`).join('\n');
     for (;;) {
-      const typed = toAsciiDigits(await this.ask(`${question}\n${list}`)).trim();
-      if (/^\d+$/.test(typed) && options[Number(typed) - 1] !== undefined) return Number(typed) - 1;
+      const typed = await this.ask(`${question}\n${list}`);
+      const meaning = other(typed);
+      if (meaning !== undefined) return meaning;
+      const number = toAsciiDigits(typed).trim();
+      if (/^\d+$/.test(number) && options[Number(number) - 1] !== undefined) return Number(number) - 1;
       this.say(`Please type a number from 1 to ${options.length}.`);
     }
   }

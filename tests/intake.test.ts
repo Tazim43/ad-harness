@@ -2,11 +2,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { z } from 'zod';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { commandIn, readAnswer, readPicks } from '../src/answers.js';
 import type { Deps } from '../src/deps.js';
 import { getFact, missingRequired, publicFacts, type Fact } from '../src/facts.js';
 import { runIntake } from '../src/intake.js';
+import { BadOutputError, ProviderError } from '../src/models/types.js';
 import { FakeModel } from '../src/models/fake.js';
 import { loadPlaybooks, type Playbooks } from '../src/playbooks.js';
 import { filePlanStore, type PlanState, type PlanStore } from '../src/state.js';
@@ -33,7 +35,7 @@ const FULL: Fact[] = [
   fact('budget', '$5,000.00', 500000), fact('deliveryCost', '$80.00', 8000),
   fact('deliveryPaidBy', 'seller'), fact('returnRate', '15%', 1500),
   fact('returnCost', '$130.00', 13000), fact('location', 'Springfield'),
-  fact('channel', 'whatsapp'), fact('adLanguage', 'english'),
+  fact('channel', 'whatsapp'), fact('adLanguage', 'english'), fact('resalable', 'yes'),
 ];
 const without = (...keys: string[]) => FULL.filter(({ key }) => !keys.includes(key));
 
@@ -168,12 +170,12 @@ describe('a turn', () => {
   });
 
   test('does not repeat a skipped question, and tells the model', async () => {
-    const { ui, model, state } = await finished(['skip', 2, 'x'], {
-      questions: [turn(q('extra', 'Who buys?'), q('resalable')),
-        turn(q('extra', 'Who buys?'), q('resalable'), q('extra', 'New?')), DONE],
+    const { ui, model, state } = await finished(['skip', 3, 'x'], {
+      questions: [turn(q('extra', 'Who buys?'), q('goal')),
+        turn(q('extra', 'Who buys?'), q('goal'), q('extra', 'New?')), DONE],
     }, { facts: FULL });
-    expect(ui.asked).toEqual(['Who buys?', 'Ask resalable?', 'New?']);
-    expect(state.skipped).toEqual(['Who buys?', 'resalable']);
+    expect(ui.asked).toEqual(['Who buys?', 'Ask goal?', 'New?']);
+    expect(state.skipped).toEqual(['Who buys?', 'goal']);
     expect(model.calls[1]!.prompt).toContain('Who buys?');
   });
 
@@ -327,8 +329,25 @@ describe('the photo', () => {
     expect(model.calls.find((call) => call.label === 'photo')?.images?.[0]?.base64)
       .toBe(png.toString('base64'));
     expect(state.facts.filter((f) => f.key.startsWith('extra:')).map((f) => [f.text, f.source]))
-      .toEqual([['Brown', 'photo'], ['Brass clasp', 'you']]);
+      .toEqual([['Brass clasp', 'you']]);
+    expect(state.photoChecked).toBe(true);
+  });
+
+  const seen: Fact[] = ['Brown', 'Blue'].map((text, i) =>
+    ({ key: `extra:${i + 1}`, label: 'Seen', text, source: 'photo' }));
+  const check = (answer: string) => finished([answer], { questions: [DONE] },
+    { facts: [...FULL, ...seen], photoChecked: false });
+
+  test('"none" removes every detail', async () => {
+    const { state } = await check('none');
+    expect(state.facts.filter((f) => f.key.startsWith('extra:'))).toEqual([]);
+  });
+
+  test.each(['skip', 'enough', 'জানি না'])('%s keeps the details as not confirmed', async (word) => {
+    const { state, model } = await check(word);
+    expect(state.facts.filter((f) => f.source === 'photo')).toEqual(seen);
     expect(publicFacts(state.facts).map((f) => f.text)).not.toContain('Brown');
+    expect(model.calls).toHaveLength(word === 'enough' ? 0 : 1);
   });
 
   test('does not look at the photo twice after a stop', async () => {
@@ -354,6 +373,172 @@ test('keeps answers when stopped, and continues from there', async () => {
   const state = await runIntake(saved, { model, ui, playbooks, store, now: () => new Date() });
   expect(ui.asked).toHaveLength(1);
   expect(state.intakeDone).toBe(true);
+});
+
+describe('commands at a numbered choice', () => {
+  const ask = { questions: [turn(q('channel')), DONE] };
+
+  test('skip explains why a required answer is needed', async () => {
+    const { ui, get } = await finished(['skip', 1], ask, { facts: without('channel') });
+    expect(ui.asked).toHaveLength(2);
+    expect(ui.said.join()).toContain('I cannot make the plan without this');
+    expect(get('channel')?.text).toBe('whatsapp');
+  });
+
+  test('enough lists what is missing and ends the optional questions', async () => {
+    const { ui, model, state } = await finished(['enough', 1], ask, { facts: without('channel') });
+    expect(ui.said.join()).toContain('I still need these');
+    expect(model.calls).toHaveLength(1);
+    expect(state.optionalRounds).toBe(4);
+  });
+
+  test('skip passes an optional choice', async () => {
+    const { state } = await finished(['idk'], { questions: [turn(q('goal')), DONE] }, { facts: FULL });
+    expect(state.skipped).toEqual(['goal']);
+  });
+
+  test('both work where code offers a way out or settles a conflict', async () => {
+    const rate = await finished(['skip', 'skip', 'enough', '5'],
+      { questions: [turn(q('returnRate'))] }, { facts: without('returnRate') });
+    expect(rate.get('returnRate')).toMatchObject({ value: 500, source: 'you' });
+    const conflict = await finished(['skip', 'enough', 0], {},
+      { facts: [...FULL, fact('margin', '$600.00', 60000)] });
+    expect(conflict.get('margin')).toBeUndefined();
+  });
+
+  test.each([['skip', 'enough'], ['জানিনা', 'যথেষ্ট']])(
+    'works in the terminal with %s and %s', async (skip, enough) => {
+      const input = new PassThrough();
+      const output = new PassThrough();
+      const ui = new TerminalUi(input, output);
+      const model = new FakeModel({ questions: [turn(q('goal'), q('channel'), q('extra', 'A?'))] });
+      input.end([skip, 'nonsense', skip, enough, '2', ''].join('\n'));
+      const created = await store.create(new Date());
+      const state = await runIntake(
+        { ...created, idea: 'bags', ideaRead: true, photoChecked: true, facts: without('channel') },
+        { model, ui, playbooks, store, now: () => new Date() });
+      expect(state.skipped).toEqual(['goal']);
+      expect(getFact(state.facts, 'channel')?.text).toBe('whatsapp');
+      const shown = String(output.read());
+      expect(shown).toContain('Please type a number from 1 to 5');
+      expect(shown).not.toContain('\nA?');
+    });
+});
+
+describe('selling returned products again', () => {
+  const asks = 'Can you sell a returned product again?';
+
+  test.each([['130', 'you'], ['skip', 'estimate']])(
+    'is asked once the return cost is known (%s)', async (first, source) => {
+      const answers = first === 'skip' ? [first, '130', 1] : [first, 1];
+      const { ui, get, state } = await finished(answers, { questions: [turn(q('returnCost')), DONE] },
+        { facts: without('returnCost', 'resalable') });
+      expect(ui.asked.at(-1)).toContain(asks);
+      expect(get('returnCost')?.source).toBe(source);
+      expect(get('resalable')?.text).toBe('no');
+      expect(state.optionalRounds).toBe(0);
+    });
+
+  test('is asked after enough, and after 4 optional rounds', async () => {
+    const { asked } = await finished(['enough', '130', 1],
+      { questions: [turn(q('extra', 'A?'))] }, { facts: without('resalable', 'returnCost') });
+    expect(asked(asks)).toBe(1);
+    const late = await finished([0], {}, { facts: without('resalable'), optionalRounds: 4 });
+    expect(late.asked(asks)).toBe(1);
+  });
+
+  test.each(['skip', 'enough'])('%s leaves the default, and says so', async (word) => {
+    const { ui, get, asked } = await finished([word], word === 'skip' ? { questions: [DONE] } : {},
+      { facts: without('resalable') });
+    expect(asked(asks)).toBe(1);
+    expect(get('resalable')).toBeUndefined();
+    expect(ui.said.join()).toContain('I will assume that returned products can be sold again');
+  });
+});
+
+describe('numbers in text that ads may show', () => {
+  test('a product or place from the idea is marked, and checked when it holds a number', async () => {
+    const { ui, get } = await finished(
+      ['bags that cost me 450, sold in Springfield', 'all', 1, 'Leather bag'], {
+        idea: [{ facts: [found('product', 'x', 'bags that cost me 450'),
+          found('location', 'x', 'Springfield')] }],
+        questions: [turn(q('product')), DONE],
+      }, { idea: '', ideaRead: false, facts: without('product', 'location') });
+    const list = ui.said.find((text) => text.startsWith('This is what I understood'));
+    expect(list?.match(/may be used in the ads/g)).toHaveLength(2);
+    expect(ui.asked[2]).toContain('"bags that cost me 450"');
+    expect(get('product')?.text).toBe('Leather bag');
+    expect(get('location')?.text).toBe('Springfield');
+  });
+
+  test('a public extra from the idea can be kept private', async () => {
+    const { state } = await finished(['bags, 10% off', 'all', 1], {
+      idea: [{ facts: [found('extra', 'x', '10% off', true)] }], questions: [DONE],
+    }, { idea: '', ideaRead: false, facts: FULL });
+    expect(getFact(state.facts, 'extra:1')).toMatchObject({ text: '10% off', private: true });
+  });
+
+  test('a public extra answer is checked, and a private one is not', async () => {
+    const { state, ui } = await finished(['Leather, costs 450', 1, 'Leather, 2 mm', 0, 'Pays 450'], {
+      questions: [turn(q('extra', 'Material?', true), q('extra', 'Supplier?')), DONE],
+    }, { facts: FULL });
+    expect(ui.asked).toHaveLength(5);
+    expect(publicFacts(state.facts).map((f) => f.text).join()).not.toContain('450');
+    expect(getFact(state.facts, 'extra:1')?.text).toBe('Leather, 2 mm');
+  });
+});
+
+test.each([[0, 0], [1, 1]])('stopping after %i answers uses up %i rounds', async (answers, rounds) => {
+  class Stopping extends ScriptedUi {
+    override ask(question: string) {
+      return this.asked.length === answers ? Promise.reject(new StoppedError()) : super.ask(question);
+    }
+  }
+  const { run, id } = await intake(new Stopping(['x']),
+    { questions: [turn(q('extra', 'A?'), q('extra', 'B?'))] }, { facts: FULL });
+  await expect(run).rejects.toThrow(StoppedError);
+  expect((await store.load(id)).optionalRounds).toBe(rounds);
+});
+
+describe('a poor reply from the model', () => {
+  test('loses only its bad questions', async () => {
+    const { ui, model } = await finished(['x'], {
+      questions: [{ done: false, questions: [q('shoe_size'), { field: 'extra' }, null, q('extra', 'A?')] },
+        DONE],
+    }, { facts: FULL });
+    expect(ui.asked).toEqual(['A?']);
+    expect(model.calls).toHaveLength(2);
+  });
+
+  test('the schema can still be sent to a provider', async () => {
+    const { model } = await finished([], { questions: [DONE] }, { facts: FULL });
+    expect(JSON.stringify(z.toJSONSchema(model.calls[0]!.schema))).toContain('canAppearInAds');
+  });
+
+  const broken = [1, 2, 3].map(() => new BadOutputError('bad'));
+
+  test('falls back to the default questions while facts are missing', async () => {
+    const { ui } = await finished(['1000'], { questions: [...broken, DONE] }, { facts: without('price') });
+    expect(ui.asked[0]).toContain('What does the customer pay');
+  });
+
+  test('a provider error still stops', async () => {
+    const { run } = await intake([], { questions: [new ProviderError('offline')] },
+      { facts: without('price') });
+    await expect(run).rejects.toThrow('offline');
+  });
+});
+
+test.each([['0', 1], ['50', 2]])('past spending of %s leads to %i questions', async (spent, count) => {
+  const { ui } = await finished([spent, '3'], { questions: [turn(q('pastOrders'), q('pastSpend')), DONE] },
+    { facts: FULL });
+  expect(ui.asked).toHaveLength(count);
+  expect(ui.asked[0]).toContain('pastSpend');
+});
+
+test('shows the skip and enough reminder again on resume', async () => {
+  const { ui } = await finished([], { questions: [DONE] }, { facts: FULL });
+  expect(ui.said.filter((text) => text.includes('"enough"'))).toHaveLength(1);
 });
 
 describe('reading answers', () => {
@@ -389,7 +574,12 @@ describe('reading answers', () => {
     expect(commandIn(' SKIP ')).toBe('skip');
     expect(commandIn('I don’t know.')).toBe('skip');
     expect(commandIn('যথেষ্ট')).toBe('enough');
-    expect(commandIn('not enough room')).toBeUndefined();
+    for (const typed of ['জানিনা', 'idk', 'I dont know', 'No idea!', '"skip"', "I'm not  sure"]) {
+      expect(commandIn(typed)).toBe('skip');
+    }
+    for (const typed of ["That's enough.", 'stop', 'আর না']) expect(commandIn(typed)).toBe('enough');
+    for (const typed of ['not enough room', 'They stop using plastic', 'People say no idea is new',
+      'দাম জানি না বলে', '']) expect(commandIn(typed)).toBeUndefined();
   });
 });
 

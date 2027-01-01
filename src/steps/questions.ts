@@ -7,16 +7,25 @@ import type { PlanState } from '../state.js';
 
 export const MAX_OPTIONAL_ROUNDS = 4;
 
+const questionSchema = z.object({
+  field: z.enum([...CORE_KEYS, 'extra']),
+  question: z.string(),
+  why: z.string().describe('One short line: what the answer will change'),
+  canAppearInAds: z.boolean(),
+});
+export type Question = z.infer<typeof questionSchema>;
+
+/** One bad question must not cost the good ones. If all are bad, they stay, so the model is asked again. */
+function dropBadQuestions(questions: unknown): unknown {
+  if (!Array.isArray(questions)) return questions;
+  const good = questions.filter((question) => questionSchema.safeParse(question).success);
+  return good.length > 0 ? good : questions;
+}
+
 const schema = z.object({
-  questions: z.array(z.object({
-    field: z.enum([...CORE_KEYS, 'extra']),
-    question: z.string(),
-    why: z.string().describe('One short line: what the answer will change'),
-    canAppearInAds: z.boolean(),
-  })),
+  questions: z.preprocess(dropBadQuestions, z.array(questionSchema)),
   done: z.boolean().describe('True only if no further answer would change the plan'),
 });
-export type Question = z.infer<typeof schema>['questions'][number];
 
 function describeField(key: CoreKey): string {
   const { label, hint, choices } = FIELDS[key];
@@ -30,6 +39,8 @@ export function isOpenField(deps: Deps, { facts, skipped }: PlanState, key: Core
   // Either one gives the other.
   if (key === 'margin') return !getFact(facts, 'productCost');
   if (key === 'productCost') return !getFact(facts, 'margin');
+  // Without spending, there were no ads to bring orders.
+  if (key === 'pastOrders') return getFact(facts, 'pastSpend')?.value !== 0;
   // Only needed when neither past results nor the playbook give a cost per order.
   return key !== 'costCeiling' || (deps.playbooks.structure.costPerOrderPercentOfPrice === null
     && !(getFact(facts, 'pastSpend')?.value && getFact(facts, 'pastOrders')?.value));

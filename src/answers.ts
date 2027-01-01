@@ -150,6 +150,7 @@ const currencyName = (code: string) =>
 export function neededBefore(key: CoreKey): CoreKey[] {
   if (key === 'productCost' || key === 'margin') return ['currency', 'price'];
   if (key === 'deliveryCost') return ['currency', 'deliveryPaidBy'];
+  if (key === 'pastOrders') return ['currency', 'pastSpend'];
   return FIELDS[key].kind === 'money' ? ['currency'] : [];
 }
 
@@ -218,14 +219,23 @@ export function describeFact(fact: Fact): string {
 }
 
 const wordSet = (...words: string[]) => new Set(words.map((word) => word.normalize()));
-const SKIP = wordSet('skip', "i don't know", "don't know", 'not sure', 'স্কিপ', 'জানি না', 'বাদ দিন');
-const ENOUGH = wordSet('enough', 'যথেষ্ট');
+const SKIP = wordSet(
+  'skip', 'skip it', 'skip this', 'idk', 'i dont know', 'i do not know', 'dont know', 'no idea',
+  'i have no idea', 'not sure', 'im not sure', 'i am not sure',
+  'স্কিপ', 'জানি না', 'জানিনা', 'আমি জানি না', 'আমি জানিনা', 'নিশ্চিত না', 'বাদ দিন', 'বাদ দাও');
+const ENOUGH = wordSet(
+  'enough', 'thats enough', 'that is enough', 'enough questions', 'no more questions', 'stop',
+  'stop asking', 'যথেষ্ট', 'আর না', 'আর প্রশ্ন না', 'থামুন', 'থামো');
 const ALL = wordSet('all', 'yes', 'সব', 'হ্যাঁ');
 const NONE = wordSet('none', 'no', 'কোনোটা না', 'না');
 
+export type Command = 'skip' | 'enough';
+
 /** Tells an answer from a request to skip the question or to end the questions. */
-export function commandIn(typed: string): 'skip' | 'enough' | undefined {
-  const plain = typed.normalize().trim().toLowerCase().replaceAll('’', "'").replace(/[.!।]$/u, '');
+export function commandIn(typed: string): Command | undefined {
+  // Only the whole answer counts, so these words can still be part of a real one.
+  const plain = typed.normalize().toLowerCase().replace(/["'“”‘’]/gu, '')
+    .replace(/\s+/gu, ' ').trim().replace(/[\s.,!?।…]+$/u, '');
   if (SKIP.has(plain)) return 'skip';
   return ENOUGH.has(plain) ? 'enough' : undefined;
 }
@@ -234,7 +244,7 @@ export function commandIn(typed: string): 'skip' | 'enough' | undefined {
 export function readPicks(typed: string, count: number): number[] | undefined {
   const plain = toAsciiDigits(typed.normalize()).trim().toLowerCase().replace(/[.।]$/u, '');
   if (ALL.has(plain)) return [...Array(count).keys()];
-  if (NONE.has(plain) || commandIn(typed)) return [];
+  if (NONE.has(plain)) return [];
   // Strict, because "1 is wrong" must not be read as "1 is right".
   if (!/^\d+(?:(?:\s*,\s*|\s+|\s*and\s*)\d+)*$/.test(plain)) return undefined;
   const picks = plain.match(/\d+/g)!.map((number) => Number(number) - 1);
