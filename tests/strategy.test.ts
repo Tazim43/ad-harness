@@ -173,8 +173,66 @@ describe('writeReview', () => {
     const facts = withFacts(...pastSpend(80000, 2), fact('budget', '$1,800.00', 180000));
     const [loss, tiny] = (await review(facts)).result.warnings;
     expect(loss).toContain('likely to lose money. Your past ads cost $400.00 for each order');
-    expect(tiny).toContain('Your past ads cost $400.00 for each order');
+    expect(tiny).toContain('covering about 4 orders');
     expect(`${loss} ${tiny}`).not.toMatch(/estimated \$400|could cost up to/);
+    const [alone] = (await review(withFacts(
+      ...pastSpend(60000, 2), fact('budget', '$900.00', 90000)))).result.warnings;
+    expect(alone).toContain('Your past ads cost $300.00 for each order, so your budget covers about 3 orders');
+  });
+
+  const reviewWith = async (facts: Fact[], books: Playbooks) => {
+    const { deps } = setup({ review: [REVIEW] }, books);
+    const numbers = calculateNumbers(facts, books) as Numbers;
+    return (await writeReview(deps, stateWith(facts), numbers)).warnings;
+  };
+  const shares = (costPerOrderPercentOfPrice: { low: number; high: number } | null) =>
+    ({ ...playbooks, structure: { ...playbooks.structure, costPerOrderPercentOfPrice } });
+  const LOSS = { none: '$1,000.00', 'cost above break-even': '$600.00', 'loses before ads': '$500.00' };
+
+  test.each(Object.keys(LOSS).flatMap((loss) => [false, true].flatMap((past) =>
+    [false, true].map((tiny) => ({ loss: loss as keyof typeof LOSS, past, tiny })))))(
+    'advice does not clash: loss $loss, past spend $past, tiny budget $tiny',
+    async ({ loss, past, tiny }) => {
+      const price = Number(LOSS[loss].replace(/\D/g, ''));
+      const facts = withFacts(
+        fact('price', LOSS[loss], price),
+        ...(tiny ? [fact('budget', '$700.00', 70000)] : []),
+        ...(past ? pastSpend(50000, 0) : []));
+      const { result } = await review(facts);
+      const losing = loss !== 'none';
+      expect(result.warnings).toHaveLength([losing, past, tiny].filter(Boolean).length);
+      const text = result.warnings.join(' ');
+      expect(/raise the budget/i.test(text)).toBe(tiny && !losing && !past);
+      if (tiny && (losing || past)) {
+        expect(result.warnings.at(-1)).toMatch(/do not put more money into ads until then/);
+      }
+      if (tiny && past) expect(result.warnings.at(-1)).toMatch(/what stopped orders/);
+      if (tiny && losing) expect(result.warnings.at(-1)).toMatch(/offer/);
+    });
+
+  test('says your budget, and does not repeat the cost sentence after a loss', async () => {
+    const alone = (await review(withFacts(fact('budget', '$900.00', 90000)))).result.warnings[0];
+    expect(alone).toContain('so your budget covers about 3 orders (an estimate)');
+    const [, tiny] = (await review(TINY)).result.warnings;
+    expect(tiny).toContain('covering about 4 orders at the expected ad cost (an estimate)');
+    expect(tiny).not.toMatch(/could cost|\$210/);
+  });
+
+  test('says ads would only just break even when cost equals break-even', async () => {
+    const [past] = (await review(withFacts(...pastSpend(76000, 2)))).result.warnings;
+    expect(past).toMatch(/^These ads would only just break even\./);
+    const [ranged] = await reviewWith(FACTS, shares({ low: 10, high: 38 }));
+    expect(ranged).toMatch(/^At the high end of the estimate, these ads would only just break even\./);
+    expect(`${past} ${ranged}`).not.toMatch(/lose money\./);
+  });
+
+  test('words the ceiling of the user as the most one order could cost', async () => {
+    const facts = withFacts(
+      fact('costCeiling', '$400.00', 40000), fact('budget', '$900.00', 90000));
+    const [loss] = await reviewWith(facts, shares(null));
+    expect(loss).toContain('These ads could lose money');
+    expect(loss).toContain('One order could cost up to $400.00 in ads');
+    expect(loss).not.toMatch(/likely|is estimated/);
   });
 
   test('calls break-even an estimate when it rests on one', async () => {

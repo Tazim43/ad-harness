@@ -67,9 +67,14 @@ function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): 
   const offer = offerNumbers(facts);
   const guess = guessedBreakEven(facts) ? ' (an estimate)' : '';
   const ranged = expected.low < expected.high;
+  // Without a range in the settings, an estimate is the most the owner expects to pay.
+  const ceiling = expected.source === 'estimate'
+    && playbooks.structure.costPerOrderPercentOfPrice === null;
   const cost = expected.source === 'calculated'
     ? `Your past ads cost ${money(expected.high)} for each order`
-    : ranged
+    : ceiling
+      ? `One order could cost up to ${money(expected.high)} in ads (the most you said you expect to pay)`
+      : ranged
       ? `One order could cost up to ${money(expected.high)} in ads (estimates run from `
         + `${money(expected.low)} to ${money(expected.high)}, and the plan uses the high end)`
       : `One order is estimated to cost ${money(expected.high)} in ads`;
@@ -89,14 +94,19 @@ function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): 
     out.push(`${left} Before spending on ads, ${fix}.`);
   } else if (losing) {
     // With break-even inside the range, some of the estimates still leave a profit.
-    const chance = most > expected.low ? 'could' : 'are likely to';
-    out.push(`These ads ${chance} lose money. ${cost}. The most you can spend on ads per order `
+    const chance = ceiling || most > expected.low ? 'could' : 'are likely to';
+    const where = ceiling ? 'At the most you expect to pay, these'
+      : ranged ? 'At the high end of the estimate, these' : 'These';
+    const outcome = expected.high === most
+      ? `${where} ads would only just break even` : `These ads ${chance} lose money`;
+    out.push(`${outcome}. ${cost}. The most you can spend on ads per order `
       + 'without losing money, with expected returns already allowed for, is '
       + `${money(most)}${guess}. First ${fix}.`);
   }
 
   const pastSpend = getFact(facts, 'pastSpend')?.value ?? 0;
-  if (pastSpend > 0 && getFact(facts, 'pastOrders')?.value === 0) {
+  const noOrders = pastSpend > 0 && getFact(facts, 'pastOrders')?.value === 0;
+  if (noOrders) {
     out.push(`Your past ads cost ${money(pastSpend)} and brought no orders, so they could not be `
       + 'used to work out a cost per order. Before spending again, check what stopped people, such '
       + 'as the price, the offer or slow replies.');
@@ -105,11 +115,17 @@ function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): 
   if (warnings.includes('tiny_budget')) {
     const orders = expectedOrders === 0 ? 'less than one order'
       : expectedOrders === 1 ? 'about 1 order' : `about ${expectedOrders} orders`;
-    const advice = losing
-      ? 'Fix the offer first, and do not put more money into ads until then.'
+    const budget = `Your budget of ${money(getFact(facts, 'budget')!.value!)}`;
+    // The loss warning has already dealt with the cost of an order.
+    const size = losing
+      ? `${budget} is also small, covering ${orders} at the expected ad cost (an estimate).`
+      : `${budget} is small. ${cost}, so your budget covers ${orders} (an estimate).`;
+    // More money would not help while something else stops the orders.
+    const first = [...(losing ? ['the offer'] : []), ...(noOrders ? ['what stopped orders'] : [])];
+    const advice = first.length > 0
+      ? `Fix ${first.join(' and ')} first, and do not put more money into ads until then.`
       : 'To fix this, raise the budget. If you cannot, do not judge the ads from this run alone.';
-    out.push(`Your budget of ${money(getFact(facts, 'budget')!.value!)} is small. ${cost}, so it `
-      + `covers ${orders} (an estimate). That is too few to judge an ad fairly, which takes about `
+    out.push(`${size} That is too few to judge an ad fairly, which takes about `
       + `${playbooks.structure.tinyBudgetOrders}. ${advice}`);
   }
   return out;
