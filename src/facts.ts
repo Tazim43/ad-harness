@@ -82,6 +82,13 @@ export function offerNumbers(facts: Fact[]): OfferNumbers {
   };
 }
 
+/** Product cost and margin in minor units, also when only one of them was given. */
+export function costAndMargin(facts: Fact[]): number[] {
+  const price = getFact(facts, 'price')?.value;
+  const given = ['productCost', 'margin'].flatMap((key) => getFact(facts, key)?.value ?? []);
+  return price === undefined ? given : [...given, ...given.map((part) => price - part)];
+}
+
 /** True when price, product cost and margin are all known and do not add up. */
 export function marginConflict(facts: Fact[]): boolean {
   const price = getFact(facts, 'price')?.value;

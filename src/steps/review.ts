@@ -222,7 +222,7 @@ ${figures(state.facts, numbers)}
 The owner already sees these warnings about the numbers. Do not repeat them:
 ${fromNumbers.map((warning) => `- ${warning}`).join('\n') || '- none'}
 
-Give the likely buyers, what may stop them, and any weak points of the offer.`,
+Give the likely buyers, what may stop them, and any weak points of the offer. The ad writer will read the buyers and the objections, so keep everything marked "neverInAds" out of those two.`,
     schema,
   });
   return {

@@ -99,6 +99,7 @@ ${asData(EARLIER, earlier?.campaigns.map(({ stage, audience, why }) =>
 Audience:
 - Ages from ${MIN_AGE} to ${MAX_AGE}. Keep it broad unless the product clearly calls for less.
 - The tool sets the place from the owner's answer. Do not name a place.
+- The ad writer will read the audience description, so keep everything marked "neverInAds" out of it.
 - Never target by personal attributes that the Meta policy notes name, such as race, religion, health, sexual orientation or money trouble.
 - Interests are only suggestions to search for in Ads Manager, and may not exist there under that exact name. Add few, and only ones about things and activities.${change === undefined ? '' : `\n${CHANGE_RULE}`}`,
     prompt: `${asData('first message', state.idea)}
