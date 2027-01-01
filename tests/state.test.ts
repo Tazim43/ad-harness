@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { filePlanStore, type PlanState, type PlanStore } from '../src/state.js';
+import { filePlanStore, PlanError, type PlanState, type PlanStore } from '../src/state.js';
 
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]);
@@ -77,6 +77,14 @@ describe('filePlanStore', () => {
       expect(() => store.dir(id)).toThrow(/not a plan name/);
       await expect(store.attachPhoto(id, 'x')).rejects.toThrow(/not a plan name/);
     });
+
+  test('says in plain words when the photo cannot be saved', async () => {
+    const source = join(temp, 'bag.png');
+    await writeFile(source, png);
+    const error: unknown = await store.attachPhoto('2027-01-02-none', source).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PlanError);
+    expect((error as Error).message).toMatch(/could not be saved/);
+  });
 
   test('copies the photo into the plan and returns only its name', async () => {
     const { id } = await store.create(now);

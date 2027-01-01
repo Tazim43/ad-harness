@@ -24,10 +24,10 @@ export interface Fact {
 const OPTIONAL: ReadonlySet<CoreKey> =
   new Set(['margin', 'resalable', 'goal', 'pastSpend', 'pastOrders', 'costCeiling']);
 
-// What the ad writer must not see. deliveryCost depends on who pays it.
-const PRIVATE: ReadonlySet<string> = new Set<CoreKey>([
-  'photo', 'productCost', 'margin', 'budget', 'returnRate', 'returnCost', 'resalable',
-  'pastSpend', 'pastOrders', 'costCeiling',
+// An allow list, so that an unknown or misspelled key stays private.
+// deliveryCost depends on who pays it.
+const PUBLIC: ReadonlySet<string> = new Set<CoreKey>([
+  'product', 'currency', 'price', 'deliveryPaidBy', 'goal', 'location', 'channel', 'adLanguage',
 ]);
 
 /** Gives a new list with the fact added, or put in place of the one with the same key. */
@@ -86,10 +86,11 @@ export function marginConflict(facts: Fact[]): boolean {
   return price - cost !== margin;
 }
 
-/** What the ad writer may see: only what the user said, without the private numbers. */
+/** What the ad writer may see: what the user said, under a public key or an extra one. */
 export function publicFacts(facts: Fact[]): Fact[] {
   const paidBy = getFact(facts, 'deliveryPaidBy');
   const customerPays = paidBy?.source === 'you' && paidBy.text === 'customer';
-  return facts.filter((fact) => fact.source === 'you' && !PRIVATE.has(fact.key)
-    && (fact.key !== 'deliveryCost' || customerPays));
+  return facts.filter((fact) => fact.source === 'you'
+    && (PUBLIC.has(fact.key) || fact.key.startsWith('extra:')
+      || (fact.key === 'deliveryCost' && customerPays)));
 }

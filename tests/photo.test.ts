@@ -75,10 +75,27 @@ describe('loadPhoto', () => {
   test('refuses a file over 5 MB and gives its size', async () => {
     const big = Buffer.alloc(6 * 1024 * 1024);
     jpeg.copy(big);
-    expect(await refusal(await file('big.jpg', big))).toContain('6.0 MB');
+    const message = await refusal(await file('big.jpg', big));
+    expect(message).toContain('6.0 MB');
+    expect(message).toContain('JPG, PNG or WebP');
     const barely = Buffer.alloc(5 * 1024 * 1024 + 1);
     jpeg.copy(barely);
     expect(await refusal(await file('barely.jpg', barely))).toContain('5.1 MB');
+  });
+
+  test('gives the HEIC advice, not the size, for a large HEIC photo', async () => {
+    const big = Buffer.alloc(6 * 1024 * 1024);
+    heic.copy(big);
+    const message = await refusal(await file('big.heic', big));
+    expect(message).toMatch(/HEIC.*export it as JPG/);
+    expect(message).not.toContain('MB');
+  });
+
+  test.runIf(process.platform !== 'win32')('finds an unusual name again by its full path', async () => {
+    for (const name of ['odd\\(1).png', 'ends with space.png ']) {
+      const path = await file(name, png);
+      expect((await loadPhoto(path)).path).toBe(path);
+    }
   });
 
   test('says when there is no file', async () => {

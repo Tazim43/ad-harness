@@ -115,6 +115,10 @@ describe('publicFacts', () => {
     expect(keys(guessed)).not.toContain('deliveryCost');
   });
 
+  test('keeps an unknown or misspelled key private', () => {
+    expect(keys([fact('productcost'), fact('supplier'), fact('extra:1')])).toEqual(['extra:1']);
+  });
+
   test('keeps only what the user said', () => {
     const others = (['calculated', 'estimate', 'photo', 'web'] as const)
       .map((source, i) => fact(`extra:${i + 2}`, undefined, 'x', source));

@@ -1,6 +1,6 @@
-import { readFile, stat } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { extname, resolve, sep } from 'node:path';
+import { extname, isAbsolute, resolve, sep } from 'node:path';
 import type { ImageInput } from './models/types.js';
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -48,37 +48,58 @@ function cannotOpen(error: unknown, path: string): PhotoError {
   { cause: error });
 }
 
-async function readPhoto(path: string): Promise<Buffer> {
+/** The first bytes are enough to tell the type, however large the file is. */
+async function firstBytes(path: string): Promise<Buffer> {
+  const file = await open(path);
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(12), 0, 12, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await file.close();
+  }
+}
+
+async function readPhoto(path: string): Promise<{ bytes: Buffer; mediaType: ImageInput['mediaType'] }> {
   try {
     const info = await stat(path);
     if (!info.isFile()) {
       throw new PhotoError(`${path} is a folder, not a photo. Give the photo file inside it.`);
     }
+    // The type comes first, so that nobody shrinks a photo that would be refused anyway.
+    const start = await firstBytes(path);
+    const mediaType = mediaTypeOf(start);
+    if (!mediaType) {
+      throw new PhotoError(isHeic(start, path)
+        ? `This is a HEIC photo, which cannot be used. Save or export it as JPG and give that file. The photo must be ${TYPES}.`
+        : `This file is not a photo that can be used. The photo must be ${TYPES}. Save or export it as JPG and try again.`);
+    }
     if (info.size > MAX_BYTES) {
       // Rounded up, so that a file just over the limit is not shown as 5.0 MB.
       const size = (Math.ceil((info.size / 1024 / 1024) * 10) / 10).toFixed(1);
       throw new PhotoError(
-        `This photo is ${size} MB. The most is 5 MB. Save a smaller copy and try that one.`);
+        `This photo is ${size} MB. The most is 5 MB. Save a smaller JPG copy and try that one. The photo must be ${TYPES}.`);
     }
-    return await readFile(path);
+    return { bytes: await readFile(path), mediaType };
   } catch (error) {
     throw error instanceof PhotoError ? error : cannotOpen(error, path);
   }
 }
 
-/** Finds the photo the user named and checks that it can be used. Throws PhotoError. */
-export async function loadPhoto(input: string): Promise<{ path: string; image: ImageInput }> {
+/** An existing full path is used as it stands, so that a path found once is found again. */
+async function findPath(input: string): Promise<string> {
+  if (isAbsolute(input) && await stat(input).then((info) => info.isFile(), () => false)) {
+    return resolve(input);
+  }
   const cleaned = cleanPath(input);
   if (cleaned === '') {
     throw new PhotoError('Type where the photo is, or drag it into this window.');
   }
-  const path = resolve(cleaned);
-  const bytes = await readPhoto(path);
-  const mediaType = mediaTypeOf(bytes);
-  if (!mediaType) {
-    throw new PhotoError(isHeic(bytes, path)
-      ? `This is a HEIC photo, which cannot be used. Save or export it as JPG and give that file. The photo must be ${TYPES}.`
-      : `This file is not a photo that can be used. The photo must be ${TYPES}. Save or export it as JPG and try again.`);
-  }
+  return resolve(cleaned);
+}
+
+/** Finds the photo the user named and checks that it can be used. Throws PhotoError. */
+export async function loadPhoto(input: string): Promise<{ path: string; image: ImageInput }> {
+  const path = await findPath(input);
+  const { bytes, mediaType } = await readPhoto(path);
   return { path, image: { mediaType, base64: bytes.toString('base64') } };
 }

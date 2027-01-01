@@ -41,7 +41,10 @@ export interface PlanStore {
   save(s: PlanState): Promise<void>;
   load(id: string): Promise<PlanState>;
   dir(id: string): string;
-  /** Copies the photo into the plan folder and gives the name of the copy. */
+  /**
+   * Copies the photo into the plan folder and gives the name of the copy. `sourcePath` may be what
+   * the user typed or the path from loadPhoto. Throws PhotoError or PlanError.
+   */
   attachPhoto(id: string, sourcePath: string): Promise<string>;
 }
 
@@ -134,10 +137,16 @@ export function filePlanStore(root: string): PlanStore {
     const folder = dir(id);
     const { image } = await loadPhoto(sourcePath);
     const name = `photo.${PHOTO_ENDINGS[image.mediaType]}`;
-    await writeAtomic(join(folder, name), Buffer.from(image.base64, 'base64'));
-    // A plan folder may be shared, so a replaced photo must not stay behind.
-    for (const ending of Object.values(PHOTO_ENDINGS)) {
-      if (`photo.${ending}` !== name) await rm(join(folder, `photo.${ending}`), { force: true });
+    try {
+      await writeAtomic(join(folder, name), Buffer.from(image.base64, 'base64'));
+      // A plan folder may be shared, so a replaced photo must not stay behind.
+      for (const ending of Object.values(PHOTO_ENDINGS)) {
+        if (`photo.${ending}` !== name) await rm(join(folder, `photo.${ending}`), { force: true });
+      }
+    } catch (error) {
+      throw new PlanError(
+        `The photo could not be saved in ${folder}. Check that the folder exists and the disk has space, then try again.`,
+        { cause: error });
     }
     return name;
   }
