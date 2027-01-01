@@ -31,6 +31,7 @@ export interface Ad {
 }
 
 export interface Issue {
+  /** The ad, or the stage if the number of its ads is wrong. */
   adId: string;
   part: 'ad' | 'caption' | 'image';
   rule: string;
