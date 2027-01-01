@@ -31,6 +31,8 @@ export const PlanStateSchema = z.strictObject({
   acceptedLoss: z.boolean(),
   /** The user has confirmed what was understood from the idea. */
   ideaRead: z.boolean().optional(),
+  /** Confirmed facts with a number in them, until the user says whether ads may show them. */
+  toCheck: z.array(FactSchema).optional(),
   /** The user has been asked about the details seen in the photo. */
   photoChecked: z.boolean().optional(),
   /** Core keys and extra questions the user chose not to answer. */

@@ -71,6 +71,7 @@ class Intake {
       else await this.update({ idea });
     }
     if (!this.state.ideaRead) await this.readFirstMessage();
+    await this.checkNumbers();
     if (this.state.intakeDone) return;
     ui.say('I will ask a few short questions to plan this with you. Type "skip" if you do not '
       + 'know an answer, or "enough" when you want to stop the extra questions.');
@@ -81,7 +82,29 @@ class Intake {
     const found = await readIdea(this.deps, this.state.idea);
     const proposed = await this.factsFrom(found);
     const facts = proposed.length === 0 ? [] : await this.confirmFacts(proposed);
-    await this.update({ facts: facts.reduce(setFact, this.state.facts), ideaRead: true });
+    // Saved before the checks, so that stopping there loses nothing.
+    const needsCheck = (fact: Fact) => isShown(fact) && hasNumber(fact.text);
+    await this.update({
+      facts: facts.filter((fact) => !needsCheck(fact)).reduce(setFact, this.state.facts),
+      toCheck: facts.filter(needsCheck),
+      ideaRead: true,
+    });
+  }
+
+  /** Asks about each waiting fact. Until then it is not among the facts, so no ad can use it. */
+  private async checkNumbers(): Promise<void> {
+    for (;;) {
+      const [fact, ...toCheck] = this.state.toCheck ?? [];
+      if (!fact) return;
+      const shown = await this.mayShow(fact.text, 'No, keep it out of the ads');
+      let { facts } = this.state;
+      if (shown === 'yes') facts = setFact(facts, fact);
+      // A product or place cannot be private, so it is asked again instead.
+      else if (fact.key.startsWith('extra:')) facts = setFact(facts, { ...fact, private: true });
+      await this.update({
+        facts, toCheck, ...(shown === 'enough' && { optionalRounds: MAX_OPTIONAL_ROUNDS }),
+      });
+    }
   }
 
   /** Reads what the model found with the same rules as a typed answer. */
@@ -119,15 +142,7 @@ class Intake {
     const right = await this.confirmList('This is what I understood:', lines);
     if (right === 'enough') await this.endOptional();
     if (typeof right === 'string') return [];
-    const confirmed: Fact[] = [];
-    for (const fact of proposed.filter((_, index) => right.has(index))) {
-      const shown = !isShown(fact) ? 'yes'
-        : await this.mayShow(fact.text, 'No, keep it out of the ads');
-      if (shown === 'enough') await this.endOptional();
-      if (shown === 'yes') confirmed.push(fact);
-      // A product or place cannot be private, so it is asked again instead.
-      else if (fact.key.startsWith('extra:')) confirmed.push({ ...fact, private: true });
-    }
+    const confirmed = proposed.filter((_, index) => right.has(index));
     const wrong = (key: CoreKey) =>
       getFact(proposed, key) !== undefined && !getFact(confirmed, key);
     // An amount read with a wrong currency or checked against a wrong price must be asked again.
@@ -285,13 +300,15 @@ class Intake {
         ui.say('Please type an answer, or "skip".');
         continue;
       }
-      const reply = commandIn(typed) ?? (canAppearInAds ? await this.mayShow(typed) : 'yes');
-      if (reply === 'enough') return 'enough';
-      if (reply === 'skip') return this.skip(question);
-      if (reply === 'yes') {
-        await this.remember(extraFact(this.state.facts, question, typed, canAppearInAds));
-        return 'answered';
-      }
+      const command = commandIn(typed);
+      if (command === 'enough') return 'enough';
+      if (command === 'skip') return this.skip(question);
+      const allowed = canAppearInAds ? await this.mayShow(typed) : 'yes';
+      if (allowed === 'no') continue;
+      // A command at the check is no permission, but the answer itself was given.
+      await this.remember(
+        extraFact(this.state.facts, question, typed, canAppearInAds && allowed === 'yes'));
+      return allowed === 'enough' ? 'enough' : 'answered';
     }
   }
 
@@ -368,7 +385,7 @@ class Intake {
 
   /** A public text can hold a harmless number, such as a size, but also a cost. */
   private async mayShow(text: string, no = 'No, I will type it again'): Promise<Reply> {
-    if (!/\p{Nd}/u.test(text)) return 'yes';
+    if (!hasNumber(text)) return 'yes';
     const choice = await this.deps.ui.chooseOr(
       `The ads may show this exactly as you typed it: "${text}". Is that fine?`, ['Yes', no], commandIn);
     if (typeof choice === 'string') return choice;
@@ -419,6 +436,8 @@ function isShown(fact: Fact): boolean {
   return fact.key === 'product' || fact.key === 'location'
     || (fact.key.startsWith('extra:') && !fact.private);
 }
+
+const hasNumber = (text: string) => /\p{Nd}/u.test(text);
 
 const isWorded = ({ question }: Question) => question.trim() !== '';
 

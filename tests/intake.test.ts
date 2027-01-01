@@ -471,6 +471,46 @@ describe('numbers in text that ads may show', () => {
     expect(get('location')?.text).toBe('Springfield');
   });
 
+  test.each([0, 1])('stopping after %i number checks loses nothing that was confirmed', async (checks) => {
+    class Stopping extends ScriptedUi {
+      override chooseOr<T extends string>(
+        question: string, options: string[], other: (typed: string) => T | undefined,
+      ) {
+        // The idea and its confirmation come before the checks.
+        return this.asked.length === 2 + checks
+          ? Promise.reject(new StoppedError()) : super.chooseOr(question, options, other);
+      }
+    }
+    const { run, id } = await intake(new Stopping(['bag 15, Mirpur 10, 10% off, for 900', 'all', 0]), {
+      idea: [{ facts: [found('product', 'x', 'bag 15'), found('location', 'x', 'Mirpur 10'),
+        found('extra', 'x', '10% off', true), found('price', '900', '900')] }],
+    }, { idea: '', ideaRead: false, facts: without('product', 'location', 'price') });
+    await expect(run).rejects.toThrow(StoppedError);
+    const saved = await store.load(id);
+    expect(getFact(saved.facts, 'price')?.value).toBe(90000);
+    const shown = publicFacts(saved.facts).map((f) => f.text);
+    expect(shown.includes('bag 15')).toBe(checks === 1);
+    expect(shown).not.toContain('Mirpur 10');
+    expect(shown).not.toContain('10% off');
+
+    const ui = new ScriptedUi(Array(3 - checks).fill(0));
+    const model = new FakeModel({ questions: [DONE] });
+    const state = await runIntake(saved, { model, ui, playbooks, store, now: () => new Date() });
+    expect(ui.asked).toHaveLength(3 - checks);
+    expect(ui.asked[0]).toContain(checks === 0 ? 'bag 15' : 'Mirpur 10');
+    expect(publicFacts(state.facts).map((f) => f.text))
+      .toEqual(expect.arrayContaining(['bag 15', 'Mirpur 10', '10% off']));
+  });
+
+  test.each(['skip', 'enough'])('%s at the check keeps a typed answer, but private', async (word) => {
+    const { state, ui, model } = await finished(['Sold 450 so far', word], {
+      questions: [turn(q('extra', 'Proof?', true)), DONE],
+    }, { facts: FULL });
+    expect(ui.asked).toHaveLength(2);
+    expect(getFact(state.facts, 'extra:1')).toMatchObject({ text: 'Sold 450 so far', private: true });
+    expect(model.calls).toHaveLength(word === 'enough' ? 1 : 2);
+  });
+
   test('a public extra from the idea can be kept private', async () => {
     const { state } = await finished(['bags, 10% off', 'all', 1], {
       idea: [{ facts: [found('extra', 'x', '10% off', true)] }], questions: [DONE],
