@@ -159,6 +159,13 @@ describe('checkAndFix', () => {
     expect(await store.load(ID)).toEqual(done);
   });
 
+  test('takes the year for hashtags from the clock', async () => {
+    const tagged = state([ad('test-1', 'A bag for work. #eid2031'), ad('test-2')]);
+    const { deps } = setup({ claims: [clean] });
+    const done = await checkAndFix(tagged, { ...deps, now: () => new Date(2031, 0, 1) });
+    expect(done.issues).toEqual([]);
+  });
+
   test('rewrites a failed ad, then passes', async () => {
     const { model, deps, labels } = setup({
       claims: [clean, clean], 'rewrite-ad': [adReply('Angle test-1')], captions: [fixedCaption()] });

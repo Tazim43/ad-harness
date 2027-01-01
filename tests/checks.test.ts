@@ -18,7 +18,7 @@ const FACTS = [
 let ctx: CheckContext;
 beforeAll(async () => {
   ctx = { facts: FACTS, playbooks: await loadPlaybooks('playbooks'), languages: ['english'],
-    callToActions: ['Send message'] };
+    callToActions: ['Send message'], year: 2027 };
 });
 const withFacts = (...extra: Fact[]): CheckContext => ({ ...ctx, facts: [...FACTS, ...extra] });
 
@@ -93,32 +93,28 @@ describe('numbers', () => {
 
   test.each(['#50off', '#900taka', '#50PercentOff', '#৯০০টাকা', '#top10', '#2000taka', '#2000off',
     '#Tk2000', '#save2000', '#2000percent', '#২০০০টাকা', '#ছাড়২০০০', '#1850bag', '#20271bag',
-    '#2000_taka', '#eid2000% off', '#only2000'])(
+    '#2000_taka', '#eid2000% off', '#only2000',
+    '#মূল্য১৯৯৯', '#দামে১৯৯৯', '#ছাড়ে২০০০', '#sale2000', '#cost1999', '#2000dollars', '#since1998',
+    '#eid2026', '#eid2029', '#2027k', '#eid2027% off', '#20270'])(
     'catches an unknown number in the hashtag %s', (tag) => {
       expect(rules(adWith(`A bag ${tag}`))).toContain('number');
       expect(captionRules(captionWith({ hashtags: [tag] }))).toContain('number');
     });
-  test.each(['#eid2027', '#ঈদ২০২৭', '#since1998', '#2027collection', '#1000taka', '#coffee2027'])(
-    'allows a year or a known number in the hashtag %s', (tag) =>
+  test.each(['#eid2027', '#ঈদ২০২৭', '#2027office', '#2027underarm', '#eid2028', '#১০০০টাকা', '#1000taka'])(
+    'allows this year, the next one or a known number in the hashtag %s', (tag) =>
       expect(captionRules(captionWith({ hashtags: [tag] }))).toEqual([]));
-  test('reads the word after a tag with the number it belongs to', () => {
-    for (const t of ['#eid2027 Tk 1000', '#eid2027 Only 1000 taka', '#eid2027\nTaka 1000']) {
-      expect(rules(adWith(t))).not.toContain('number');
-    }
-    expect(rules(adWith('#eid2000 taka'))).toContain('number');
-    expect(rules(adWith('A bag #bag2000 off'))).toContain('number');
-  });
   test('a year outside a hashtag needs a fact', () =>
     expect(rules(adWith('New in 2027'))).toContain('number'));
 
-  test.each(['1 000 taka', '1\u00a0000 taka', '১ ০০০ টাকা'])('reads %j as 1000', (t) =>
+  test.each(['1 000 taka', '1\u00a0000 taka', '১ ০০০ টাকা', 'Only 1 000, free delivery',
+    '১ ০০০, এখনই', 'Tk.1 000'])('reads %j as 1000', (t) =>
     expect(rules(adWith(t))).not.toContain('number'));
   test.each([
     ['1200 taka', '১ হাজার ২০০ টাকা'], ['1200 taka', '1 200 taka'], ['120500', '1 lakh 20 thousand 5 hundred'],
     ['১ হাজার ৫০', '1050'], ['iPhone 15 256 GB', 'iPhone 15'], ['2 bags, 100% cotton', '2 100% cotton bags'],
   ])('the fact "%s" allows the spaced number in "%s"', (known, t) =>
     expect(rules(adWith(t), withFacts(fact('extra:2', known)))).not.toContain('number'));
-  test.each(['১ হাজার ২০০ টাকা', '1 200 taka'])(
+  test.each(['১ হাজার ২০০ টাকা', '1 200 taka', 'Only 1 200, order now'])(
     'does not read "%s" as two numbers that are both known', (t) =>
       expect(rules(adWith(t), withFacts(fact('extra:2', '1 bag, 200 sold')))).toContain('number'));
 

@@ -101,7 +101,8 @@ async function claimIssues(
 
 function codeIssues(state: PlanState, deps: Deps, { numbers, campaigns }: Strategy): Issue[] {
   const { facts, ads = [], captions = [] } = state;
-  const context = { facts, playbooks: deps.playbooks, languages: languagesOf(facts) };
+  const context = { facts, playbooks: deps.playbooks, languages: languagesOf(facts),
+    year: deps.now().getFullYear() };
   return [
     ...ads.flatMap((ad) => checkAd(ad, {
       ...context,

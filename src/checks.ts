@@ -1,6 +1,6 @@
 import { FIELDS } from './answers.js';
 import { getFact, publicFacts, type CoreKey, type Fact } from './facts.js';
-import { currencyWords, formatMoney, toAsciiDigits } from './money.js';
+import { formatMoney, toAsciiDigits } from './money.js';
 import type { ClaimKind, Playbooks } from './playbooks.js';
 import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
@@ -15,6 +15,8 @@ export interface CheckContext {
   languages: Language[];
   /** The buttons that the campaign of the ad allows. */
   callToActions: string[];
+  /** The current year. Hashtags such as #eid2027 may name it, or the next one. */
+  year: number;
 }
 
 /** One language version of an ad or a caption, as the customer reads it. */
@@ -45,9 +47,9 @@ const COUNT_WORDS = ([
 ] as [words: string, zeros: number][]).map(([words, zeros]) => [words.normalize(), zeros] as const);
 const PERCENT_WORDS = '%|٪|per\\s?cent|pct|শতাংশ|পার্সেন্ট|পারসেন্ট';
 const DIGITS = '\\p{Nd}+(?:,\\p{Nd}+)*(?:\\.\\p{Nd}+)?';
-// "1 000", but not the "2 100%" in "2 100% cotton bags".
-const SPACED = '(?<![\\p{Nd},.])\\p{Nd}{1,3}(?: \\p{Nd}{3})+(?:\\.\\p{Nd}+)?'
-  + `(?![\\p{Nd},]|[^\\S\\n]*(?:${PERCENT_WORDS}))`;
+// "1 000", but not the "2 100%" in "2 100% cotton bags", and no part of a longer number.
+const SPACED = '(?<!\\p{Nd}[,.]?)\\p{Nd}{1,3}(?: \\p{Nd}{3})+(?:\\.\\p{Nd}+)?'
+  + `(?!,?\\p{Nd}|[^\\S\\n]*(?:${PERCENT_WORDS}))`;
 const numberFinder = (digits: string) => new RegExp(`(?<number>${digits})(?:[^\\S\\n]*(?:`
   + `(?<percent>${PERCENT_WORDS})|(?<count>${COUNT_WORDS.map(([words]) => words).join('|')})`
   + '(?:ের|ে|টা|টি|ো)?(?![\\p{L}\\p{M}\\p{N}])))?', 'giu');
@@ -64,7 +66,6 @@ interface FoundNumber {
   key: string;
   start: number;
   end: number;
-  hasUnit: boolean;
 }
 
 /** Plain digits, with the decimal point moved to the right. */
@@ -105,9 +106,9 @@ function numbersIn(text: string, finder = NUMBER): FoundNumber[] {
       && /^\d+$/.test(next.key) && next.key.length <= unit && /^[^\S\n]+$/u.test(text.slice(end, next.start))) {
       next.key = plainNumber(number, 0) + next.key.padStart(unit, '0');
       next.start = start;
-      Object.assign(next, { hasUnit: true, isWord: true });
+      next.isWord = true;
     } else {
-      numbers.unshift(...keys.map((key) => ({ key, start, end, hasUnit: unit !== undefined, isWord })));
+      numbers.unshift(...keys.map((key) => ({ key, start, end, isWord })));
     }
   }
   return numbers;
@@ -125,39 +126,17 @@ function allowedNumbers(facts: Fact[]): Set<string> {
     [...numbersIn(text), ...numbersIn(text, NUMBER_APART)]).map(({ key }) => key));
 }
 
-const YEAR = /^(?:19|20)\d\d$/;
-// Words that turn the digits beside them into an amount. The currency adds its own.
-const AMOUNT_WORDS = ['off', 'save', 'discount', 'only', 'under', 'below', 'price', 'percent', 'pct',
-  '%', '٪', 'ছাড়', 'ডিসকাউন্ট', 'মাত্র', 'দাম', 'শতাংশ', 'পার্সেন্ট', 'পারসেন্ট'].map((word) => word.normalize());
-
-/** True for the year in a hashtag such as #eid2027, but not for #2000taka. */
-function isTagYear(
-  text: string, { start, end, hasUnit }: FoundNumber, moneyWords: string[],
-): boolean {
-  const tag = [...text.matchAll(HASHTAG)]
-    .find(({ index, 0: { length } }) => index < start && end <= index + length);
-  if (!tag || hasUnit || !YEAR.test(toAsciiDigits(text.slice(start, end)))) return false;
-  const before = openHashtags(text.slice(tag.index, start)).toLowerCase().split(/[\s#_]+/u)
-    .filter(Boolean).at(-1) ?? '';
-  const tagEnd = tag.index + tag[0].length;
-  const after = text.slice(end, tagEnd).toLowerCase().replace(/^_+/u, '');
-  // "#eid2000 taka" is an amount, but in "#eid2027 Tk 1000" the word belongs to the next number.
-  const next = end === tagEnd
-    ? /^[^\S\n]+(\S+)(?!\S|\s*\p{Nd})/u.exec(text.slice(tagEnd))?.[1]?.toLowerCase() ?? '' : '';
-  if (['off', ...moneyWords].some((word) => next.startsWith(word))) return false;
-  // A short word must stand alone before the year, so that #flowers2027 does not end in "rs".
-  return ![...AMOUNT_WORDS, ...moneyWords].some((word) => after.startsWith(word)
-    || before === word || (word.length > 3 && before.endsWith(word)));
-}
-
 /** The numbers, as written, that no fact for ads gives. */
-function unknownNumbers(texts: string[], facts: Fact[]): string[] {
+function unknownNumbers(texts: string[], { facts, year }: CheckContext): string[] {
   const allowed = allowedNumbers(facts);
-  const currency = getFact(facts, 'currency')?.text;
-  const moneyWords = currency ? [...currencyWords(currency)].map(readable) : [];
-  return texts.map(readable).flatMap((text) => numbersIn(text)
-    .filter((number) => !allowed.has(number.key) && !isTagYear(text, number, moneyWords))
-    .map(({ start, end }) => text.slice(start, end)));
+  const years = [String(year), String(year + 1)];
+  return texts.map(readable).flatMap((text) => {
+    const tags = [...text.matchAll(HASHTAG)];
+    const isTagYear = ({ key, start, end }: FoundNumber) => years.includes(key)
+      && tags.some(({ index, 0: { length } }) => index < start && end <= index + length);
+    return numbersIn(text).filter((number) => !allowed.has(number.key) && !isTagYear(number))
+      .map(({ start, end }) => text.slice(start, end));
+  });
 }
 
 // Claim words
@@ -286,7 +265,7 @@ function commonProblems(
 ): [rule: string, detail: string][] {
   const { facts } = context;
   const texts = versions.flatMap(({ parts, hashtags }) => [...Object.values(parts), ...hashtags]);
-  const wrong = unknownNumbers(texts, facts);
+  const wrong = unknownNumbers(texts, context);
   const known = new Set(publicFacts(facts).map(({ key }) => key));
   return [
     ...languageProblems(versions, context).map((detail): [string, string] => ['language', detail]),
