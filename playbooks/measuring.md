@@ -1,0 +1,42 @@
+---
+# These numbers are starting guesses. Change them as you learn from your own results.
+
+# Stop an ad that has spent this many times the break-even cost without an order.
+stopAfterBreakEvens: 3
+# Do not judge the cost per order before this many orders.
+judgeAfterOrders: 5
+# Raise the budget only when the cost per order is below this percent of break-even ...
+raiseBelowPercent: 70
+# ... and there are at least this many orders.
+raiseAfterOrders: 10
+# How much to raise the budget each time, in percent.
+raiseByPercent: 20
+---
+# Measuring
+
+The tool works out the amounts from the settings above this text. Use its numbers as given and explain them in plain words. The settings are starting guesses, not market data.
+
+## The number that matters
+
+**Cost per order** is the money spent on ads divided by the orders placed because of them. Compare it with **break-even**, the most the shop can pay for an order without losing money, with expected returns already taken off. Below break-even, the ads leave some profit. Above it, every order costs the shop money.
+
+Likes, views and cheap messages can look good while the shop loses money. Use them only to find where people drop out:
+
+| What you see | Where to look first |
+|---|---|
+| Few people click or message | The picture, the first line or the reason to buy |
+| Many messages, few orders | Speed of replies, price, trust, or what the ad led people to expect |
+| Many website visits, few orders | The page, the delivery charge or the payment steps |
+| Many orders, many refused on delivery | Confirming orders, clear sizes and photos |
+
+## Habits that help
+
+- Write down orders every day, with the ad they came from. For chat orders, ask the buyer or look at which ad started the chat.
+- Wait for enough orders before judging. One good day or one bad day proves little.
+- Change one thing at a time, and not every day. Otherwise nobody can tell what helped.
+- Raise the budget in small steps and check the cost again before the next step.
+- Work out the cost per order from orders **placed**. Break-even already allows for returns, so do not take them off again.
+- Keep a separate count of delivered and returned orders. If the real return rate differs from the one in the plan, break-even must be worked out again with the real rate.
+- To choose winners, compare the cost per order of ads that have spent enough. Do not use likes.
+
+Never say that a result will continue or that a bigger budget will bring more sales. Say what the numbers show and what to check next.
