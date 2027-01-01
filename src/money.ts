@@ -133,6 +133,18 @@ export function isCurrency(code: string): boolean {
   return Intl.supportedValuesOf('currency').includes(code.toUpperCase());
 }
 
+/** The codes of all currencies that go by this code, sign or name. "dollars" gives many. */
+export function findCurrencies(text: string): string[] {
+  const code = text.trim().toUpperCase();
+  if (isCurrency(code)) return [code];
+  const word = plainWord(text.trim());
+  return Intl.supportedValuesOf('currency').filter((known) => wordsFor(known).has(word));
+}
+
+export function formatPercent(bp: number): string {
+  return `${bp / 100}%`;
+}
+
 /** The most that can be spent on ads per order without losing money. */
 export function breakEven(o: OfferNumbers): number {
   const profit = o.price - o.productCost - o.sellerDelivery;

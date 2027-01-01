@@ -36,6 +36,12 @@ describe('missingRequired', () => {
     expect(missingRequired([fact('margin', 1)])).not.toContain('productCost');
   });
 
+  test('needs no delivery cost when the customer pays it', () => {
+    const paidBy = (who: string) => missingRequired([fact('deliveryPaidBy', undefined, who)]);
+    expect(paidBy('customer')).not.toContain('deliveryCost');
+    expect(paidBy('seller')).toContain('deliveryCost');
+  });
+
   test('drops the facts that are known', () => {
     expect(missingRequired([fact('price', 1)])).not.toContain('price');
   });
@@ -113,6 +119,10 @@ describe('publicFacts', () => {
   test('trusts a payer only when the user said it', () => {
     const guessed = setFact(all, fact('deliveryPaidBy', undefined, 'customer', 'estimate'));
     expect(keys(guessed)).not.toContain('deliveryCost');
+  });
+
+  test('leaves out an extra answer marked private', () => {
+    expect(keys([{ ...fact('extra:1'), private: true }, fact('extra:2')])).toEqual(['extra:2']);
   });
 
   test('keeps an unknown or misspelled key private', () => {

@@ -10,6 +10,7 @@ const FactSchema = z.strictObject({
   text: z.string(),
   source: z.enum(['you', 'calculated', 'estimate', 'photo', 'web']),
   value: z.int().optional(),
+  private: z.boolean().optional(),
 });
 
 const StepSchema = z.enum(
@@ -28,6 +29,14 @@ export const PlanStateSchema = z.strictObject({
   optionalRounds: z.int().min(0),
   intakeDone: z.boolean(),
   acceptedLoss: z.boolean(),
+  /** The user has confirmed what was understood from the idea. */
+  ideaRead: z.boolean().optional(),
+  /** Confirmed facts with a number in them, until the user says whether ads may show them. */
+  toCheck: z.array(FactSchema).optional(),
+  /** The user has been asked about the details seen in the photo. */
+  photoChecked: z.boolean().optional(),
+  /** Core keys and extra questions the user chose not to answer. */
+  skipped: z.array(z.string()).optional(),
 });
 export type PlanState = z.infer<typeof PlanStateSchema>;
 

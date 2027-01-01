@@ -1,0 +1,463 @@
+import { join } from 'node:path';
+import {
+  commandIn, describeFact, FIELDS, neededBefore, readAnswer, readPicks, type AnswerResult, type Command,
+} from './answers.js';
+import type { Deps } from './deps.js';
+import { getFact, marginConflict, missingRequired, setFact, type CoreKey, type Fact, type Source } from './facts.js';
+import { BadOutputError } from './models/types.js';
+import { loadPhoto, PhotoError } from './photo.js';
+import { PlanError, type PlanState } from './state.js';
+import { readIdea, type IdeaFact } from './steps/idea.js';
+import { describePhoto } from './steps/photo.js';
+import { isOpenField, MAX_OPTIONAL_ROUNDS, proposeQuestions, type Question } from './steps/questions.js';
+
+const MAX_PER_TURN = 3;
+const SKIP_OPTION = 'I am not sure, skip this';
+
+type Outcome = 'answered' | 'skipped' | 'enough';
+type Reply = 'yes' | 'no' | Command;
+
+/** Talks with the user until every required fact is known. Saves after each answer. */
+export function runIntake(state: PlanState, deps: Deps): Promise<PlanState> {
+  return new Intake(state, deps).run();
+}
+
+class Intake {
+  constructor(private state: PlanState, private readonly deps: Deps) {}
+
+  async run(): Promise<PlanState> {
+    await this.hearIdea();
+    for (;;) {
+      if (marginConflict(this.state.facts)) {
+        await this.settleMargin();
+      } else if (getFact(this.state.facts, 'photo') && !this.state.photoChecked) {
+        await this.confirmPhoto();
+      } else if (getFact(this.state.facts, 'returnCost')
+        && isOpenField(this.deps, this.state, 'resalable')) {
+        // The sums would otherwise assume "yes" without a word, so this comes even after "enough".
+        await this.askTurn([defaultQuestion('resalable')], false);
+      } else {
+        const turn = await this.nextTurn();
+        if (turn.length === 0) break;
+        await this.askTurn(turn);
+      }
+    }
+    await this.update({ intakeDone: true });
+    return this.state;
+  }
+
+  private async update(change: Partial<PlanState>): Promise<void> {
+    this.state = { ...this.state, ...change };
+    await this.deps.store.save(this.state);
+  }
+
+  /** Using up the rounds ends the optional questions, also after a restart. */
+  private endOptional(): Promise<void> {
+    return this.update({ optionalRounds: MAX_OPTIONAL_ROUNDS });
+  }
+
+  private remember(fact: Fact): Promise<void> {
+    return this.update({ facts: setFact(this.state.facts, fact) });
+  }
+
+  // The first message
+
+  private async hearIdea(): Promise<void> {
+    const { ui } = this.deps;
+    while (this.state.idea === '') {
+      const idea = (await ui.ask('What do you want to sell, and what do you have in mind for the '
+        + 'ads?\nA few words are enough. Bangla or English is fine.')).trim();
+      if (idea === '' || commandIn(idea)) ui.say('Please tell me at least what the product is.');
+      else await this.update({ idea });
+    }
+    if (!this.state.ideaRead) await this.readFirstMessage();
+    await this.checkNumbers();
+    if (this.state.intakeDone) return;
+    ui.say('I will ask a few short questions to plan this with you. Type "skip" if you do not '
+      + 'know an answer, or "enough" when you want to stop the extra questions.');
+  }
+
+  private async readFirstMessage(): Promise<void> {
+    this.deps.ui.say('Thank you. Let me read that.');
+    const found = await readIdea(this.deps, this.state.idea);
+    const proposed = await this.factsFrom(found);
+    const facts = proposed.length === 0 ? [] : await this.confirmFacts(proposed);
+    // Saved before the checks, so that stopping there loses nothing.
+    const needsCheck = (fact: Fact) => isShown(fact) && hasNumber(fact.text);
+    await this.update({
+      facts: facts.filter((fact) => !needsCheck(fact)).reduce(setFact, this.state.facts),
+      toCheck: facts.filter(needsCheck),
+      ideaRead: true,
+    });
+  }
+
+  /** Asks about each waiting fact. Until then it is not among the facts, so no ad can use it. */
+  private async checkNumbers(): Promise<void> {
+    for (;;) {
+      const [fact, ...toCheck] = this.state.toCheck ?? [];
+      if (!fact) return;
+      const shown = await this.mayShow(fact.text, 'No, keep it out of the ads');
+      let { facts } = this.state;
+      if (shown === 'yes') facts = setFact(facts, fact);
+      // A product or place cannot be private, so it is asked again instead.
+      else if (fact.key.startsWith('extra:')) facts = setFact(facts, { ...fact, private: true });
+      await this.update({
+        facts, toCheck, ...(shown === 'enough' && { optionalRounds: MAX_OPTIONAL_ROUNDS }),
+      });
+    }
+  }
+
+  /** Reads what the model found with the same rules as a typed answer. */
+  private async factsFrom(found: IdeaFact[]): Promise<Fact[]> {
+    const core = found.filter((item) => item.key !== 'extra');
+    const namesCurrency = core.some(
+      (item) => item.key === 'currency' && readAnswer('currency', item.text, []).ok);
+    if (!namesCurrency && !getFact(this.state.facts, 'currency')
+      && core.some((item) => FIELDS[item.key as CoreKey].kind === 'money')) {
+      await this.askTurn([defaultQuestion('currency')]);
+    }
+    let known = this.state.facts;
+    const proposed: Fact[] = [];
+    // In field order, because amounts need the currency and the margin needs the price.
+    for (const key of Object.keys(FIELDS) as CoreKey[]) {
+      const item = core.find((candidate) => candidate.key === key);
+      if (!item || getFact(known, key)) continue;
+      // Free text keeps the user's own words, not the model's.
+      const read = readAnswer(key, FIELDS[key].kind === 'text' ? item.quote : item.text, known);
+      if (!read.ok) continue;
+      known = setFact(known, read.fact);
+      proposed.push(read.fact);
+    }
+    for (const item of found.filter(({ key }) => key === 'extra')) {
+      const fact = extraFact(known, 'From your message', item.quote, item.canAppearInAds);
+      known = setFact(known, fact);
+      proposed.push(fact);
+    }
+    return proposed;
+  }
+
+  private async confirmFacts(proposed: Fact[]): Promise<Fact[]> {
+    const lines = proposed.map((fact) => describeFact(fact)
+      + (isShown(fact) ? ' (may be used in the ads)' : ''));
+    const right = await this.confirmList('This is what I understood:', lines);
+    if (right === 'enough') await this.endOptional();
+    if (typeof right === 'string') return [];
+    const confirmed = proposed.filter((_, index) => right.has(index));
+    const wrong = (key: CoreKey) =>
+      getFact(proposed, key) !== undefined && !getFact(confirmed, key);
+    // An amount read with a wrong currency or checked against a wrong price must be asked again.
+    return confirmed.filter((fact) => !(fact.key === 'margin' && wrong('price'))
+      && !(wrong('currency') && fact.value !== undefined
+        && FIELDS[fact.key as CoreKey].kind === 'money'));
+  }
+
+  /** Shows a numbered list and gives the positions the user says are right, or a command. */
+  private async confirmList(intro: string, lines: string[]): Promise<Set<number> | Command> {
+    const { ui } = this.deps;
+    ui.say([intro, ...lines.map((line, index) => `  ${index + 1}. ${line}`)].join('\n'));
+    for (;;) {
+      const typed = await ui.ask(
+        'Which of these are right? Type "all", "none", or the numbers, such as 1, 3.');
+      const command = commandIn(typed);
+      if (command) return command;
+      const picks = readPicks(typed, lines.length);
+      if (picks) return new Set(picks);
+      ui.say('Please type only "all", "none", or the numbers of the ones that are right.');
+    }
+  }
+
+  // Things to settle between turns
+
+  private async settleMargin(): Promise<void> {
+    const { facts } = this.state;
+    const text = (key: CoreKey) => getFact(facts, key)!.text;
+    const right = await this.decide(
+      `These numbers do not fit together. With a price of ${text('price')}, which one is right?`,
+      [`The product costs me ${text('productCost')}`, `I have ${text('margin')} left from each sale`],
+      'I need one of these two to work out what you keep from each order.');
+    if (right === 'enough') return this.endOptional();
+    const wrong: CoreKey = right === 0 ? 'margin' : 'productCost';
+    await this.update({ facts: facts.filter((fact) => fact.key !== wrong) });
+  }
+
+  private async confirmPhoto(): Promise<void> {
+    const { ui, store } = this.deps;
+    const seen = () => this.state.facts.filter((fact) => fact.source === 'photo');
+    // After a stop, the details may already be saved.
+    if (seen().length === 0) {
+      ui.say('Looking at your photo.');
+      const name = getFact(this.state.facts, 'photo')!.text;
+      const { image } = await loadPhoto(join(store.dir(this.state.id), name));
+      const { details } = await describePhoto(this.deps, image);
+      const facts = details.reduce((list, detail) =>
+        setFact(list, { key: nextExtraKey(list), label: 'Seen in the photo', text: detail, source: 'photo' }),
+      this.state.facts);
+      await this.update({ facts });
+    }
+    const details = seen();
+    let { facts } = this.state;
+    if (details.length > 0) {
+      const right = await this.confirmList(
+        'This is what I see in the photo. Details you confirm may be used in the ads:',
+        details.map((fact) => fact.text));
+      if (right === 'enough') await this.endOptional();
+      // After a command, nobody has checked the details, so they stay as they are.
+      if (typeof right !== 'string') {
+        const rejected = details.filter((_, index) => !right.has(index));
+        facts = facts.filter((fact) => !rejected.includes(fact))
+          .map((fact) => (details.includes(fact) ? { ...fact, source: 'you' } : fact));
+      }
+    }
+    await this.update({ facts, photoChecked: true });
+  }
+
+  // Questions
+
+  /** The next 1 to 3 questions. Empty when the intake is finished. */
+  private async nextTurn(): Promise<Question[]> {
+    const missing = missingRequired(this.state.facts);
+    const defaults = () => this.pick(missing.map(defaultQuestion));
+    if (this.state.intakeDone || this.state.optionalRounds >= MAX_OPTIONAL_ROUNDS) {
+      if (missing.length > 0) {
+        this.deps.ui.say(['I still need these to make the plan:',
+          ...missing.map((key) => `  - ${FIELDS[key].label}`)].join('\n'));
+      }
+      return defaults();
+    }
+    this.deps.ui.say('Thinking about what to ask next.');
+    const proposal = await proposeQuestions(this.deps, this.state).catch((error: unknown) => {
+      if (error instanceof BadOutputError && missing.length > 0) return undefined;
+      throw error;
+    });
+    if (!proposal) return defaults();
+    const { questions, done } = proposal;
+    if (done && missing.length === 0) return [];
+    const turn = this.pick(questions);
+    return turn.length > 0 ? turn : defaults();
+  }
+
+  /** Takes up to 3 open questions, each after the ones it depends on. */
+  private pick(proposed: Question[]): Question[] {
+    const turn: Question[] = [];
+    const inTurn = (question: Question) => turn.some((other) => sameQuestion(other, question));
+    for (const question of proposed) {
+      if (!this.isOpen(question) || inTurn(question)) continue;
+      const first = question.field === 'extra' ? [] : neededBefore(question.field)
+        .map((key) => proposed.find((other) => other.field === key && isWorded(other))
+          ?? defaultQuestion(key))
+        .filter((needed) => this.isOpen(needed) && !inTurn(needed));
+      if (turn.length + first.length < MAX_PER_TURN) turn.push(...first, question);
+    }
+    return turn;
+  }
+
+  private isOpen(question: Question): boolean {
+    if (!isWorded(question)) return false;
+    if (question.field !== 'extra') return isOpenField(this.deps, this.state, question.field);
+    const { facts, skipped = [] } = this.state;
+    return ![...facts.map((fact) => fact.label), ...skipped]
+      .some((old) => plainWords(old) === plainWords(question.question));
+  }
+
+  /** `counts` is false for a question that code itself needs, which uses up no optional round. */
+  private async askTurn(turn: Question[], counts = true): Promise<void> {
+    const required: string[] = missingRequired(this.state.facts);
+    let uncounted = counts && turn.some(({ field }) => !required.includes(field));
+    this.deps.ui.say(turn.map(({ question, why }, index) =>
+      `${index + 1}. ${question}${why.trim() && `\n   Why: ${why.trim()}`}`).join('\n'));
+    for (const question of turn) {
+      // An earlier answer in this turn can make a question needless.
+      if (!this.isOpen(question)) continue;
+      const outcome = question.field === 'extra'
+        ? await this.askExtra(question) : await this.askField(question.field, question.question);
+      if (outcome === 'enough') {
+        await this.endOptional();
+        // Code would ask this one again, although the user has just declined it.
+        if (question.field === 'resalable') await this.skip('resalable');
+        return;
+      }
+      // Counted only now, so that stopping before any answer uses nothing up.
+      if (uncounted) await this.update({ optionalRounds: this.state.optionalRounds + 1 });
+      uncounted = false;
+    }
+  }
+
+  private async skip(what: string): Promise<Outcome> {
+    await this.update({ skipped: [...(this.state.skipped ?? []), what] });
+    if (what === 'resalable') {
+      this.deps.ui.say('I will assume that returned products can be sold again. If they cannot, '
+        + 'each return costs you more than the plan shows.');
+    }
+    return 'skipped';
+  }
+
+  private async askExtra({ question, canAppearInAds }: Question): Promise<Outcome> {
+    const { ui } = this.deps;
+    const shown = canAppearInAds ? `${question}\nYour answer may be used in the ads.` : question;
+    for (;;) {
+      const typed = (await ui.ask(shown)).trim();
+      if (typed === '') {
+        ui.say('Please type an answer, or "skip".');
+        continue;
+      }
+      const command = commandIn(typed);
+      if (command === 'enough') return 'enough';
+      if (command === 'skip') return this.skip(question);
+      const allowed = canAppearInAds ? await this.mayShow(typed) : 'yes';
+      if (allowed === 'no') continue;
+      // A command at the check is no permission, but the answer itself was given.
+      await this.remember(
+        extraFact(this.state.facts, question, typed, canAppearInAds && allowed === 'yes'));
+      return allowed === 'enough' ? 'enough' : 'answered';
+    }
+  }
+
+  private async askField(key: CoreKey, question: string, source: Source = 'you'): Promise<Outcome> {
+    const { ui } = this.deps;
+    const { choices, hint } = FIELDS[key];
+    const required = missingRequired(this.state.facts).includes(key);
+    if (choices) return this.askChoice(key, question, choices, required);
+    for (;;) {
+      const typed = await ui.ask(hint ? `${question}\n${hint}` : question);
+      let reply: Reply | undefined = commandIn(typed);
+      if (!reply) {
+        const read = await this.read(key, typed, source);
+        if (!read.ok) {
+          ui.say(read.reason);
+          continue;
+        }
+        reply = isShown(read.fact) ? await this.mayShow(read.fact.text) : 'yes';
+        if (reply === 'yes') {
+          await this.remember(read.fact);
+          return 'answered';
+        }
+      }
+      if (reply === 'enough') return 'enough';
+      if (reply === 'skip') {
+        if (!required) return this.skip(key);
+        const instead = source === 'you' ? await this.withoutAnswer(key) : undefined;
+        if (instead) return instead;
+        ui.say(source === 'estimate' ? 'Even a rough number helps. I cannot do the sums without one.'
+          : whyNeeded(key));
+      }
+    }
+  }
+
+  private async askChoice(
+    key: CoreKey, question: string, choices: Record<string, string>, required: boolean,
+  ): Promise<Outcome> {
+    const codes = Object.keys(choices);
+    const options = [...Object.values(choices), ...(required ? [] : [SKIP_OPTION])];
+    const choice = required ? await this.decide(question, options, whyNeeded(key))
+      : await this.deps.ui.chooseOr(question, options, commandIn);
+    if (choice === 'enough') return 'enough';
+    const code = choice === 'skip' ? undefined : codes[choice];
+    if (code === undefined) return this.skip(key);
+    const read = readAnswer(key, code, this.state.facts);
+    if (!read.ok) throw new Error(read.reason);
+    await this.remember(read.fact);
+    return 'answered';
+  }
+
+  /** A choice that cannot be skipped. A skip gets the reason, and the question again. */
+  private async decide(
+    question: string, options: string[], needed: string,
+  ): Promise<number | 'enough'> {
+    for (;;) {
+      const choice = await this.deps.ui.chooseOr(question, options, commandIn);
+      if (choice !== 'skip') return choice;
+      this.deps.ui.say(needed);
+    }
+  }
+
+  private async read(key: CoreKey, typed: string, source: Source): Promise<AnswerResult> {
+    if (key !== 'photo') return readAnswer(key, typed, this.state.facts, source);
+    try {
+      const name = await this.deps.store.attachPhoto(this.state.id, typed);
+      return { ok: true, fact: { key, label: FIELDS.photo.label, text: name, source: 'you' } };
+    } catch (error) {
+      if (error instanceof PhotoError || error instanceof PlanError) {
+        return { ok: false, reason: error.message };
+      }
+      throw error;
+    }
+  }
+
+  /** A public text can hold a harmless number, such as a size, but also a cost. */
+  private async mayShow(text: string, no = 'No, I will type it again'): Promise<Reply> {
+    if (!hasNumber(text)) return 'yes';
+    const choice = await this.deps.ui.chooseOr(
+      `The ads may show this exactly as you typed it: "${text}". Is that fine?`, ['Yes', no], commandIn);
+    if (typeof choice === 'string') return choice;
+    return choice === 0 ? 'yes' : 'no';
+  }
+
+  /** Another way to get a required number the user does not know. Undefined if there is none. */
+  private async withoutAnswer(key: CoreKey): Promise<Outcome | undefined> {
+    const { ui, playbooks } = this.deps;
+    const guess = () => this.askField(
+      key, `${FIELDS[key].question} Your best guess is fine. I will mark it as an estimate.`, 'estimate');
+    if (key === 'deliveryCost' || key === 'returnCost') return guess();
+    if (key === 'returnRate') {
+      const percent = `${playbooks.structure.assumedReturnRatePercent}%`;
+      const choice = await this.decide(
+        `I can plan with ${percent}. It is only a starting guess, and I will mark it as an estimate.`,
+        [`Use ${percent}`, 'I will give my own guess'],
+        'I need one of these, because returned orders cost you money.');
+      if (choice === 'enough') return 'enough';
+      if (choice === 1) return guess();
+      const read = readAnswer(key, percent, this.state.facts, 'estimate');
+      if (!read.ok) throw new Error(read.reason);
+      await this.remember(read.fact);
+      return 'answered';
+    }
+    if (key === 'productCost') {
+      ui.say('That is fine. There is another way to work it out.');
+      const outcome = await this.askField('margin', FIELDS.margin.question);
+      // One of the two is needed, so skipping both leads back to the product cost.
+      return outcome === 'skipped' ? undefined : outcome;
+    }
+    return undefined;
+  }
+}
+
+function defaultQuestion(key: CoreKey): Question {
+  const { question, why } = FIELDS[key];
+  return { field: key, question, why, canAppearInAds: false };
+}
+
+function whyNeeded(key: CoreKey): string {
+  return `I cannot make the plan without this. ${FIELDS[key].why} If you need time, press Ctrl-C. `
+    + 'Your answers are saved.';
+}
+
+/** True for free text that ads may show word for word. */
+function isShown(fact: Fact): boolean {
+  return fact.key === 'product' || fact.key === 'location'
+    || (fact.key.startsWith('extra:') && !fact.private);
+}
+
+const hasNumber = (text: string) => /\p{Nd}/u.test(text);
+
+const isWorded = ({ question }: Question) => question.trim() !== '';
+
+const plainWords = (text: string) =>
+  text.normalize().toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
+function sameQuestion(a: Question, b: Question): boolean {
+  return a.field === b.field
+    && (a.field !== 'extra' || plainWords(a.question) === plainWords(b.question));
+}
+
+function nextExtraKey(facts: Fact[]): string {
+  const used = facts.map((fact) => Number(/^extra:(\d+)$/.exec(fact.key)?.[1] ?? 0));
+  return `extra:${Math.max(0, ...used) + 1}`;
+}
+
+/** Private unless there is a clear yes, because an extra answer can hold a cost or a supplier. */
+function extraFact(facts: Fact[], label: string, text: string, canAppearInAds: boolean): Fact {
+  return {
+    key: nextExtraKey(facts), label, text: text.trim(), source: 'you',
+    ...(canAppearInAds !== true && { private: true }),
+  };
+}
