@@ -52,6 +52,18 @@ describe('parseMoney', () => {
       ok: false, reason: 'That is a different currency. Please type the amount in BDT.',
     }));
 
+  test.each([['A$500', 'USD'], ['HK$500', 'USD'], ['CA$500', 'USD'], ['US$500', 'AUD'],
+    ['CN¥500', 'JPY']])('names the expected currency for %s under %s', (text, currency) =>
+    expect(parseMoney(text, currency)).toEqual({
+      ok: false,
+      reason: `That is a different currency. Please type the amount in ${currency}.`,
+    }));
+
+  test('gives the general reason for a sign with other letters stuck to it', () =>
+    expect(parseMoney('2k৳', 'BDT')).toEqual({
+      ok: false, reason: 'Please type one amount as a full number in digits, for example 1200.',
+    }));
+
   // A lone letter such as the kyat "K" is too easy to mean "thousand".
   test('refuses a one letter symbol', () => expect(parseMoney('2K', 'MMK').ok).toBe(false));
 
@@ -84,26 +96,6 @@ test('toAsciiDigits changes digits from any script and nothing else', () => {
 describe('formatMoney', () => {
   // Intl puts a non-breaking space between code and number.
   const plain = (s: string) => s.replace(/\u00a0/g, ' ');
-  // Only words known to belong to the currency may sit next to the number.
-  test.each(['2 hazar', '2 hazaar', '2hazar', '2 হাজারটাকা', '২ হাজারের', '2 lk', '2 koti',
-    '2k৳', '5L', '3 thousands', '5 mil', '5万', 'under 500', 'over 500', 'half 500',
-    'minus 500', 'about 500', '0,500', '00,500', '.5', '৳.5', 'Rs 500', '500 dollars'])(
-    'refuses %s', (text) => expect(parseMoney(text, 'BDT').ok).toBe(false));
-
-  test.each([['৳500 taka', 'BDT'], ['bdt 500', 'BDT'], ['500 BDT', 'BDT'],
-    ['500 Bangladeshi takas', 'BDT'], ['500 TAKA', 'BDT'], ['$500', 'USD'], ['US$500', 'USD'],
-    ['500 US dollars', 'USD'], ['500 dollar', 'USD'], ['৫০০ ডলার', 'USD'],
-    ['Rs. 500', 'INR'], ['₹500', 'INR']])('parses %s as %s', (text, currency) =>
-    expect(parseMoney(text, currency)).toEqual({ ok: true, minor: 50000 }));
-
-  test.each(['$500', '500€', 'US$5'])('names the expected currency for %s', (text) =>
-    expect(parseMoney(text, 'BDT')).toEqual({
-      ok: false, reason: 'That is a different currency. Please type the amount in BDT.',
-    }));
-
-  // A lone letter such as the kyat "K" is too easy to mean "thousand".
-  test('refuses a one letter symbol', () => expect(parseMoney('2K', 'MMK').ok).toBe(false));
-
   test('uses the currency decimals', () => {
     expect(plain(formatMoney(123450, 'BDT'))).toBe('BDT 1,234.50');
     expect(plain(formatMoney(500, 'JPY'))).toBe('¥500');

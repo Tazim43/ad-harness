@@ -76,6 +76,16 @@ function wordsFor(currency: string): Set<string> {
   return new Set(words.map(plainWord));
 }
 
+let signs: Set<string> | undefined;
+
+/** The symbols of all currencies that hold a currency sign, such as "$" or "HK$". */
+function currencySigns(): Set<string> {
+  signs ??= new Set(Intl.supportedValuesOf('currency')
+    .flatMap((code) => [...wordsFor(code)])
+    .filter((word) => /\p{Sc}/u.test(word)));
+  return signs;
+}
+
 /** "12.5" with 2 places is 1250. Returns undefined if it does not fit exactly. */
 function toUnits(number: string, places: number): number | undefined {
   const [whole = '', fraction = ''] = number.replaceAll(',', '').split('.');
@@ -93,9 +103,7 @@ export function parseMoney(text: string, currency: string): ParseResult {
   const unknown = [before, after]
     .map((word) => plainWord(word.trim()))
     .filter((word) => word !== '' && !known.has(word));
-  // A currency sign with none of this currency's signs in it belongs to another one.
-  const otherCurrency = unknown.some((word) =>
-    /\p{Sc}/u.test(word) && ![...known].some((own) => /\p{Sc}/u.test(own) && word.includes(own)));
+  const otherCurrency = unknown.some((word) => currencySigns().has(word));
   if (otherCurrency) {
     return {
       ok: false,
