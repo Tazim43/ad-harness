@@ -1,0 +1,155 @@
+import { randomInt } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { loadPhoto } from './photo.js';
+
+const FactSchema = z.strictObject({
+  key: z.string(),
+  label: z.string(),
+  text: z.string(),
+  source: z.enum(['you', 'calculated', 'estimate', 'photo', 'web']),
+  value: z.int().optional(),
+});
+
+const StepSchema = z.enum(
+  ['intake', 'review', 'strategy', 'approval', 'ads', 'checks', 'done']);
+export type Step = z.infer<typeof StepSchema>;
+
+// Strict, so that a field this version does not know is never dropped without a word.
+// A task that stores something new adds its optional field here.
+export const PlanStateSchema = z.strictObject({
+  version: z.literal(1),
+  id: z.string(),
+  createdAt: z.iso.datetime(),
+  step: StepSchema,
+  idea: z.string(),
+  facts: z.array(FactSchema),
+  optionalRounds: z.int().min(0),
+  intakeDone: z.boolean(),
+  acceptedLoss: z.boolean(),
+});
+export type PlanState = z.infer<typeof PlanStateSchema>;
+
+/** A plan that cannot be opened. The message is shown to the user as it is. */
+export class PlanError extends Error {
+  override name = 'PlanError';
+}
+
+export interface PlanStore {
+  create(now: Date): Promise<PlanState>;
+  save(s: PlanState): Promise<void>;
+  load(id: string): Promise<PlanState>;
+  dir(id: string): string;
+  /**
+   * Copies the photo into the plan folder and gives the name of the copy. `sourcePath` may be what
+   * the user typed or the path from loadPhoto. Throws PhotoError or PlanError.
+   */
+  attachPhoto(id: string, sourcePath: string): Promise<string>;
+}
+
+const ID = /^\d{4}-\d{2}-\d{2}-[a-z0-9]{4}$/;
+const PHOTO_ENDINGS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as const;
+
+function randomPart(): string {
+  return randomInt(36 ** 4).toString(36).padStart(4, '0');
+}
+
+/** The user's own calendar date, not the date in London. */
+function localDate(now: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
+/** Writes beside the file and then renames, so a stopped program leaves the old file whole. */
+async function writeAtomic(file: string, data: string | Buffer): Promise<void> {
+  const temporary = `${file}.${randomPart()}.tmp`;
+  try {
+    await writeFile(temporary, data, { flush: true });
+    await rename(temporary, file);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+/** Keeps each plan in its own folder directly under `root`. */
+export function filePlanStore(root: string): PlanStore {
+  // Every path is built here, so no name can point outside root.
+  function dir(id: string): string {
+    if (!ID.test(id)) {
+      throw new PlanError(`"${id}" is not a plan name. A plan name looks like 2027-01-31-a1b2.`);
+    }
+    return join(root, id);
+  }
+
+  async function save(state: PlanState): Promise<void> {
+    const folder = dir(state.id);
+    const checked = PlanStateSchema.parse(state);
+    await writeAtomic(join(folder, 'state.json'), `${JSON.stringify(checked, null, 2)}\n`);
+  }
+
+  async function create(now: Date): Promise<PlanState> {
+    await mkdir(root, { recursive: true });
+    for (;;) {
+      const id = `${localDate(now)}-${randomPart()}`;
+      try {
+        await mkdir(dir(id));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
+        throw error;
+      }
+      const state: PlanState = {
+        version: 1, id, createdAt: now.toISOString(), step: 'intake', idea: '', facts: [],
+        optionalRounds: 0, intakeDone: false, acceptedLoss: false,
+      };
+      await save(state);
+      return state;
+    }
+  }
+
+  async function load(id: string): Promise<PlanState> {
+    const file = join(dir(id), 'state.json');
+    let content: string;
+    try {
+      content = await readFile(file, 'utf8');
+    } catch (error) {
+      const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      throw new PlanError(missing
+        ? `There is no plan called ${id}. There is no file ${file}.`
+        : `The saved plan could not be opened: ${file}`,
+      { cause: error });
+    }
+    const damaged = (cause?: unknown) => new PlanError(
+      `The saved plan is damaged: ${file}. Restore that file from a copy, or start a new plan.`,
+      { cause });
+    let state: PlanState;
+    try {
+      state = PlanStateSchema.parse(JSON.parse(content));
+    } catch (error) {
+      throw damaged(error);
+    }
+    // Otherwise the next save would write into another plan's folder.
+    if (state.id !== id) throw damaged();
+    return state;
+  }
+
+  async function attachPhoto(id: string, sourcePath: string): Promise<string> {
+    const folder = dir(id);
+    const { image } = await loadPhoto(sourcePath);
+    const name = `photo.${PHOTO_ENDINGS[image.mediaType]}`;
+    try {
+      await writeAtomic(join(folder, name), Buffer.from(image.base64, 'base64'));
+      // A plan folder may be shared, so a replaced photo must not stay behind.
+      for (const ending of Object.values(PHOTO_ENDINGS)) {
+        if (`photo.${ending}` !== name) await rm(join(folder, `photo.${ending}`), { force: true });
+      }
+    } catch (error) {
+      throw new PlanError(
+        `The photo could not be saved in ${folder}. Check that the folder exists and the disk has space, then try again.`,
+        { cause: error });
+    }
+    return name;
+  }
+
+  return { create, save, load, dir, attachPhoto };
+}
