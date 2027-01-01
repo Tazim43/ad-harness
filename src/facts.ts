@@ -19,6 +19,8 @@ export interface Fact {
   source: Source;
   /** Money in minor units, a rate in basis points, or a count. */
   value?: number;
+  /** True for an extra answer that ads must never show, such as what a supplier charges. */
+  private?: boolean;
 }
 
 const OPTIONAL: ReadonlySet<CoreKey> =
@@ -42,8 +44,11 @@ export function getFact(facts: Fact[], key: string): Fact | undefined {
 }
 
 export function missingRequired(facts: Fact[]): CoreKey[] {
+  // The sums leave out a delivery cost that the customer pays.
+  const customerPays = getFact(facts, 'deliveryPaidBy')?.text === 'customer';
   return CORE_KEYS.filter((key) => !OPTIONAL.has(key) && !getFact(facts, key)
-    && !(key === 'productCost' && getFact(facts, 'margin')));
+    && !(key === 'productCost' && getFact(facts, 'margin'))
+    && !(key === 'deliveryCost' && customerPays));
 }
 
 function numberOf(facts: Fact[], key: CoreKey): number {
@@ -90,7 +95,7 @@ export function marginConflict(facts: Fact[]): boolean {
 export function publicFacts(facts: Fact[]): Fact[] {
   const paidBy = getFact(facts, 'deliveryPaidBy');
   const customerPays = paidBy?.source === 'you' && paidBy.text === 'customer';
-  return facts.filter((fact) => fact.source === 'you'
+  return facts.filter((fact) => fact.source === 'you' && !fact.private
     && (PUBLIC.has(fact.key) || fact.key.startsWith('extra:')
       || (fact.key === 'deliveryCost' && customerPays)));
 }

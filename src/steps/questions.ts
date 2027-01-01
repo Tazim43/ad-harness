@@ -1,0 +1,96 @@
+import { z } from 'zod';
+import { FIELDS } from '../answers.js';
+import type { Deps } from '../deps.js';
+import { CORE_KEYS, getFact, missingRequired, type CoreKey } from '../facts.js';
+import { asData, askModel, DATA_RULE } from '../models/ask.js';
+import type { PlanState } from '../state.js';
+
+export const MAX_OPTIONAL_ROUNDS = 4;
+
+const schema = z.object({
+  questions: z.array(z.object({
+    field: z.enum([...CORE_KEYS, 'extra']),
+    question: z.string(),
+    why: z.string().describe('One short line: what the answer will change'),
+    canAppearInAds: z.boolean(),
+  })),
+  done: z.boolean().describe('True only if no further answer would change the plan'),
+});
+export type Question = z.infer<typeof schema>['questions'][number];
+
+function describeField(key: CoreKey): string {
+  const { label, hint, choices } = FIELDS[key];
+  return `- ${key}: ${label}.${hint ? ` The tool adds: "${hint}"` : ''}`
+    + (choices ? ` The tool shows these options: ${Object.values(choices).join(' / ')}.` : '');
+}
+
+/** True while the field is unknown, was not skipped, and would add something. */
+export function isOpenField(deps: Deps, { facts, skipped }: PlanState, key: CoreKey): boolean {
+  if (getFact(facts, key) || skipped?.includes(key)) return false;
+  // Either one gives the other.
+  if (key === 'margin') return !getFact(facts, 'productCost');
+  if (key === 'productCost') return !getFact(facts, 'margin');
+  // Only needed when neither past results nor the playbook give a cost per order.
+  return key !== 'costCeiling' || (deps.playbooks.structure.costPerOrderPercentOfPrice === null
+    && !(getFact(facts, 'pastSpend')?.value && getFact(facts, 'pastOrders')?.value));
+}
+
+/** Asks the model which questions are worth asking next. Code decides which of them are asked. */
+export function proposeQuestions(
+  deps: Deps, state: PlanState,
+): Promise<{ questions: Question[]; done: boolean }> {
+  const { text, structure } = deps.playbooks;
+  const missing = missingRequired(state.facts);
+  const optional = CORE_KEYS.filter((key) => !missing.includes(key) && isOpenField(deps, state, key));
+  const range = structure.costPerOrderPercentOfPrice;
+  const known = state.facts.map(({ key, label, text: answer, source }) =>
+    ({ key, about: label, answer, source }));
+
+  return askModel(deps.model, {
+    label: 'questions',
+    system: `You plan Facebook and Instagram ads together with a shop owner. The owner knows the product well but is not used to making ads. You are a friendly expert in conversation, not a form.
+
+Ask the questions whose answers would change this plan: who sees the ads, what the ads say, the offer, or the budget. Fit each question to this product and to what the owner already told you.
+
+${DATA_RULE}
+
+# Playbook: questions
+${text.questions}
+
+# Playbook: offers
+${text.offers}
+
+# Playbook: angles
+${text.angles}`,
+    prompt: `${asData('first message', state.idea)}
+
+${asData('known facts', known)}
+
+${asData('questions the owner skipped', state.skipped ?? [])}
+
+Still required. The plan cannot start without these:
+${missing.map(describeField).join('\n') || '- nothing'}
+
+Useful, but may stay unknown:
+${optional.map(describeField).join('\n') || '- nothing'}
+
+Figures from the settings. They are starting guesses, not market data:
+- Ad cost for one order, without past results: ${range ? `${range.low}% to ${range.high}% of the price` : 'not set, so ask the owner for costCeiling'}.
+- Share of orders returned, if the owner does not know: ${structure.assumedReturnRatePercent}%.
+- A budget that brings fewer than ${structure.tinyBudgetOrders} orders is too small to judge an ad fairly.
+- From ${structure.twoStagesFrom} expected orders the plan uses two stages, and from ${structure.threeStagesFrom} it uses three.
+
+Propose the next 1 to 3 questions, the most useful first.
+- Use the field name when a question fills a field above. Use "extra" for anything else, such as who bought last, what people ask before ordering, or what proof a buyer can see.
+- Extra and optional questions can appear in ${MAX_OPTIONAL_ROUNDS - state.optionalRounds} more rounds. Use them for what matters most for this product, beside the required ones.
+- Ask about one thing in each question. For a field with options, the options must answer your question.
+- Do not ask again about a known fact or a skipped question, even in other words.
+- Ask what the owner really offers. Never suggest that a discount, review, guarantee or shortage exists.
+- If resalable, goal or past results are unknown and would change the sums or the structure, ask for them before you finish.
+- "why" is one short, plain line that says what the answer will change.
+- "canAppearInAds" is true only if the answer is something the owner would gladly tell customers. It is false if the answer may hold costs, suppliers, profit, sales figures, problems or details of a real person.
+- Write "question" and "why" in the language the owner writes in, such as Bangla or English. Keep the words short and warm.
+- Set "done" to true, with no questions, when nothing is required and no answer would change the plan.`,
+    schema,
+  });
+}
