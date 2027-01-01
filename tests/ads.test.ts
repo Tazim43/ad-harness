@@ -8,11 +8,13 @@ import { buildImagePrompt, FIXED_IMAGE_TEXT } from '../src/image-prompt.js';
 import { FakeModel } from '../src/models/fake.js';
 import { BadOutputError, type ModelRequest } from '../src/models/types.js';
 import { PhotoError } from '../src/photo.js';
+import { formatMoney } from '../src/money.js';
 import { loadPlaybooks, type Playbooks } from '../src/playbooks.js';
 import { filePlanStore, type PlanState, type PlanStore } from '../src/state.js';
 import { languagesOf, rewriteAd, writeAds, type Ad, type Issue } from '../src/steps/ads.js';
 import { rewriteCaption, writeCaptions, type Caption } from '../src/steps/captions.js';
-import { calculateNumbers } from '../src/steps/review.js';
+import { calculateNumbers, writeReview } from '../src/steps/review.js';
+import { writeStrategy } from '../src/steps/strategy.js';
 import type { Stage, StageName } from '../src/structure.js';
 import { ScriptedUi } from '../src/ui.js';
 
@@ -59,7 +61,7 @@ function stateWith(facts = FACTS, more: Partial<PlanState> = {}): PlanState {
       concerns: ['SECRET-CONCERN'], warnings: ['SECRET-WARNING'],
     },
     strategy: {
-      numbers, winnerRule: 'SECRET-RULE',
+      numbers, winnerRule: 'SECRET-RULE', structureWhy: 'SECRET-STRUCTURE',
       campaigns: numbers.stages.map(({ name }) => ({
         stage: name, why: 'SECRET-WHY',
         choice: structuredClone(playbooks.objectives.orders.whatsapp),
@@ -100,18 +102,30 @@ const all = (call: ModelRequest<unknown> | undefined) => `${call!.system}\n${cal
 
 describe('buildImagePrompt', () => {
   const [first, ...others] = FIXED_IMAGE_TEXT.split(/(?<=\.) /);
+  const plain = (words: string) => words.toLowerCase().replace(/\s+/g, ' ');
   test.each([
     ['a plain scene', 'A wooden desk. Soft light.'],
     ['the text itself', `${FIXED_IMAGE_TEXT} A wooden desk. ${FIXED_IMAGE_TEXT}`],
-    ['other case and spacing', `A desk. ${FIXED_IMAGE_TEXT.toUpperCase().replaceAll(' ', '\n ')}`],
+    ['other case and spacing', `A desk.\n${FIXED_IMAGE_TEXT.toUpperCase().replaceAll(' ', '\n ')}`],
     ['the text split around itself', `Use the attached ${FIXED_IMAGE_TEXT} product photo. ${others.join(' ')} A desk.`],
+    ['the text inside a sentence', `Do not ${FIXED_IMAGE_TEXT} A desk.`],
     ['one sentence of it', `A desk. ${first}`],
     ['nothing', '  '],
   ])('every image prompt contains the fixed text exactly once: %s', (_, scene) => {
     const prompt = buildImagePrompt(scene);
-    expect(prompt.split(FIXED_IMAGE_TEXT)).toHaveLength(2);
-    expect(prompt.toLowerCase().split('use the attached product photo')).toHaveLength(2);
+    expect(prompt.startsWith(`${FIXED_IMAGE_TEXT}\n\n`)).toBe(true);
+    expect(plain(prompt).split(plain(FIXED_IMAGE_TEXT))).toHaveLength(2);
     if (/desk/.test(scene)) expect(prompt).toMatch(/desk\./);
+    expect(prompt.split('\n\n').at(-1)).toMatch(/conflicts.*first paragraph/);
+  });
+
+  test('takes out a repeated sentence', () => {
+    expect(buildImagePrompt(`A desk. ${first} Soft light.`)).toContain('\n\nA desk. Soft light.\n\n');
+  });
+
+  test('leaves a longer sentence whole', () => {
+    const scene = 'Do not use the attached product photo. A desk.';
+    expect(buildImagePrompt(scene)).toContain(`\n\n${scene}\n\n`);
   });
 });
 
@@ -177,6 +191,7 @@ describe('writeAds', () => {
     expect(prompt).toContain(`"${BUTTON}"`);
     expect(prompt).toContain('"key": "extra:1"');
     expect(prompt).toContain('Adults who carry work things');
+    expect(prompt).toMatch(/"ageMin": 22,\s+"ageMax": 45/);
   });
 
   test('later stages know the angles already used', async () => {
@@ -195,6 +210,20 @@ describe('writeAds', () => {
     expect((await write(state)).prompt).not.toContain('already use these angles');
   });
 
+  test('asks for no added writing and keeps the label of the product', async () => {
+    const { prompt, system } = await write(stateWith());
+    expect(prompt).toMatch(/no added writing/i);
+    expect(prompt).toMatch(/product's own label/);
+    expect(system).toMatch(/no added writing/i);
+    expect(`${system}${prompt}`).not.toMatch(/no writing anywhere/i);
+  });
+
+  test('tells how to manage with few facts', async () => {
+    const { prompt } = await write(stateWith());
+    expect(prompt).toContain('One fact may support more than one ad');
+    expect(prompt).toMatch(/honest angle close to another/);
+  });
+
   test('photo details guide the scene only', async () => {
     const seen = fact('extra:2', 'Brown with a brass buckle', undefined, 'photo');
     const { prompt } = await write(stateWith(withFacts(seen)));
@@ -205,81 +234,79 @@ describe('writeAds', () => {
 });
 
 describe('private facts', () => {
-  const secret: Fact = { ...fact('extra:9', 'My supplier charges 77'), private: true };
-  const leaky = (facts: Fact[], text: string) => {
-    const state = stateWith(facts);
-    state.review!.buyers.push({ who: 'Leaky buyer', why: text });
-    state.review!.objections.push({ objection: `Leaky worry ${text}`, answer: '' });
-    for (const campaign of state.strategy!.campaigns) campaign.audience.description = `Leaky audience ${text}`;
-    return state;
-  };
-  const prompts = async (state: PlanState) => {
-    const { model, deps } = setup({ ads: [adsReply(5)], captions: [{ captions: [captionReply('test-1')] }] });
-    await writeAds(deps, state, stageOf(state, 'test'));
-    await writeCaptions(deps, state, [ad('test-1')]);
-    return model.calls.map(all);
-  };
+  // Numbers that no playbook holds, so that any hit is a leak.
+  const SECRET_FACTS = withFacts(
+    fact('price', '$1,009.00', 100900), fact('productCost', '$457.00', 45700),
+    fact('budget', '$18,321.00', 1832100), fact('deliveryCost', '$83.00', 8300),
+    fact('returnRate', '17%', 1700), fact('returnCost', '$139.00', 13900),
+    { ...fact('extra:9', 'I buy from Example Traders'), label: 'Who supplies you?', private: true },
+  );
+  const IDEA = 'RAW-IDEA: bags that cost me 457';
 
-  test.each([
-    ['product cost', withFacts(fact('margin', '$550.00', 55000))],
-    ['margin only', [...FACTS.filter(({ key }) => key !== 'productCost'), fact('margin', '$550.00', 55000)]],
-    ['product cost only', FACTS],
-  ])('private numbers never reach the ad writer: %s', async (_, facts) => {
-    for (const text of ['costs 450 to make', '৪৫০ টাকা খরচ', 'leaves ৫৫০', 'keeps $550.00', '450,550']) {
-      for (const prompt of await prompts(leaky(facts, text))) {
-        expect(prompt).not.toMatch(/450|550|৪৫০|৫৫০|Leaky/);
-        expect(prompt).toContain('Office workers');
-      }
-    }
-  });
-
-  test.each(['break-even 380', 'budget 18,000', 'বাজেট ১৮,০০০', 'বাজেট ১৮০০০', '15% come back', 'supplier 77'])(
-    'leaves out an item that says "%s"', async (text) => {
-      for (const prompt of await prompts(leaky(withFacts(secret), text))) {
-        expect(prompt).not.toContain('Leaky');
-        expect(prompt).not.toContain('supplier');
-      }
+  test('no private fact reaches any request that leads to an ad, in digits or words', async () => {
+    const buyers = { buyers: [{ who: 'Office workers', why: 'They carry a laptop' }],
+      objections: [{ objection: 'Is it strong?', answer: 'Show the seams' }] };
+    const stages = ['test', 'scale', 'warm'];
+    const { model, deps } = setup({
+      buyers: [buyers], review: [{ concerns: ['Example Traders is slow and 457 is high'] }],
+      strategy: [{ campaigns: stages.map((stage) => ({ stage, why: 'Why',
+        audience: { description: 'Adults', ageMin: 20, ageMax: 50, interests: [] } })) }],
+      ads: [adsReply(5)], captions: [{ captions: [1, 2, 3, 4, 5].map((n) => captionReply(`test-${n}`)) }],
+      'rewrite-ad': [adReply(1)], 'rewrite-caption': [captionReply('test-1')],
     });
+    let state = { ...stateWith(SECRET_FACTS), idea: IDEA };
+    const { numbers } = state.strategy!;
+    state = { ...state, review: await writeReview(deps, state, numbers) };
+    state = { ...state, strategy: await writeStrategy(deps, state, numbers) };
+    const ads = await writeAds(deps, state, stageOf(state, 'test'));
+    state = { ...state, ads };
+    const captions = await writeCaptions(deps, state, ads);
+    await rewriteAd(deps, state, ads[0]!, [issue('test-1', '"english text 1" is too long')]);
+    await rewriteCaption(deps, state, captions[0]!, [issue('test-1', '"Body" is empty', 'caption')]);
 
-  test('keeps items whose numbers are not private', async () => {
-    const [ads] = await prompts(leaky(FACTS, 'carries a 14 inch laptop for $1,000'));
-    expect(ads).toContain('Leaky buyer');
-    expect(ads).toContain('Leaky worry');
-    expect(ads).toContain('Leaky audience');
+    const money = [numbers.breakEven, ...numbers.stages.flatMap((one) => [one.budget, one.dailyBudget])]
+      .map((minor) => formatMoney(minor, 'USD').slice(1));
+    const secrets = ['457', '18,321', '18321', '$83', '17%', '$139', '552', ...money,
+      'Example Traders', 'Who supplies you', 'RAW-IDEA'];
+    const leaks = model.calls.flatMap((call) =>
+      secrets.filter((secret) => all(call).includes(secret)).map((secret) => `${call.label}: ${secret}`));
+    expect([...new Set(leaks.map((leak) => leak.split(':')[0]))]).toEqual(['review']);
+    expect(model.calls.map(({ label }) => label)).toEqual(
+      ['buyers', 'review', 'strategy', 'ads', 'captions', 'rewrite-ad', 'rewrite-caption']);
   });
 
-  test('a number from the first message that is no public fact is private', async () => {
-    const state = { ...leaky(FACTS, 'bought at 333'), idea: 'I buy at ৩৩৩' };
-    for (const prompt of await prompts(state)) expect(prompt).not.toContain('Leaky');
+  test('the concerns, warnings, answers and reasons are never passed on', async () => {
+    const { model, deps } = setup({ ads: [adsReply(5)], captions: [{ captions: [captionReply('test-1')] }] });
+    await writeAds(deps, stateWith(), stageOf(stateWith(), 'test'));
+    await writeCaptions(deps, stateWith(), [ad('test-1')]);
+    for (const call of model.calls) expect(all(call)).not.toContain('SECRET');
   });
 
-  test('a question that names a private number is left out, but its answer stays', async () => {
-    const extra = { ...fact('extra:2', 'Sewn by hand'), label: 'What is special at a cost of 450?' };
-    for (const prompt of await prompts(stateWith(withFacts(extra)))) {
-      expect(prompt).not.toContain('450');
-      expect(prompt).toContain('Sewn by hand');
-    }
-  });
-
-  test('the idea, warnings, concerns, answers and reasons are never passed', async () => {
-    for (const prompt of await prompts(stateWith())) expect(prompt).not.toContain('SECRET');
-  });
-
-  test('a rewrite takes private numbers out and keeps public numbers and image shapes', async () => {
-    // Four past orders must not spoil the shape 4:5, and a budget like the price must not hide it.
+  test.each(['Adults aged 25 to 45', 'Parents of children aged 5 to 12', 'Families of 6',
+    'Office workers, 9 to 5 jobs'])('ordinary text with numbers survives: %s', async (words) => {
     const state = stateWith(withFacts(
-      fact('pastSpend', '$1,000.00', 100000), fact('pastOrders', '4', 4)));
-    const bad = ad('test-1', {
-      copy: [{ language: 'english', primaryText: 'Costs us ৪৫০, yours for 1,000', headline: 'Bag' }] });
-    const { model, deps } = setup({ 'rewrite-ad': [adReply(1)], 'rewrite-caption': [captionReply('test-1')] });
-    await rewriteAd(deps, { ...state, ads: [bad] }, bad, [issue('test-1', 'The real cost is 450, not 1000')]);
-    await rewriteCaption(deps, { ...state, ads: [bad] },
-      { ...caption('test-1'), versions: [{ ...caption('test-1').versions[0]!, body: 'Cost 450' }] },
-      [issue('test-1', 'Remove 450', 'caption')]);
-    for (const call of model.calls) expect(all(call)).not.toMatch(/450|৪৫০/);
-    expect(model.calls[0]!.prompt).toContain('Costs us [number removed], yours for 1,000');
-    expect(model.calls[0]!.prompt).toContain('The real cost is [number removed], not 1000');
-    expect(model.calls[0]!.prompt).toContain('Upright 4:5 picture');
+      fact('price', '$45.00', 4500), fact('productCost', '$15.00', 1500), fact('returnRate', '5%', 500),
+      fact('deliveryCost', '$6.00', 600), fact('returnCost', '$9.00', 900)));
+    state.review!.buyers = [{ who: words, why: `${words} need it` }];
+    state.review!.objections = [{ objection: `${words} ask about size`, answer: '' }];
+    for (const campaign of state.strategy!.campaigns) campaign.audience.description = `Audience: ${words}`;
+    const old = ad('test-1', { customerType: words });
+    state.ads = [old];
+    const stage = state.strategy!.numbers.stages[0]!;
+    const { model, deps } = setup({
+      ads: [adsReply(stage.newAds)], captions: [{ captions: [captionReply('test-1')] }],
+      'rewrite-ad': [adReply(1)], 'rewrite-caption': [captionReply('test-1')],
+    });
+    await writeAds(deps, state, stage);
+    await writeCaptions(deps, state, [old]);
+    await rewriteAd(deps, state, old, [issue('test-1', words)]);
+    await rewriteCaption(deps, state, caption('test-1'), [issue('test-1', words, 'caption')]);
+    for (const { prompt } of model.calls) {
+      expect(prompt).toContain(`"${words}"`);
+      expect(prompt).toContain(`${words} need it`);
+      expect(prompt).toContain(`${words} ask about size`);
+    }
+    expect(model.calls[0]!.prompt).toContain(`Audience: ${words}`);
   });
 });
 

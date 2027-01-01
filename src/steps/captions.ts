@@ -3,10 +3,10 @@ import type { Deps } from '../deps.js';
 import { asData, askModel } from '../models/ask.js';
 import type { Playbooks } from '../playbooks.js';
 import type { PlanState } from '../state.js';
+import { languagesOf, type Ad, type Issue, type Language } from './ads.js';
 import {
-  languagesOf, nameLanguages, oneForEach, privacyFilter, problemsBlock, text, writerFacts,
-  writerSystem, type Ad, type Issue, type Language,
-} from './ads.js';
+  buyersBlock, nameLanguages, oneForEach, problemsBlock, publicFactsBlock, text, writerSystem,
+} from './prompt-parts.js';
 
 /** The text of a normal post that shows the picture of one ad. */
 export interface Caption {
@@ -44,15 +44,10 @@ const captionRules = (languages: Language[], { limits }: Playbooks) => `Each cap
 - The call to action is a sentence in the post, not the button of the ad. It fits the place where people order.`;
 
 /** What a caption writer needs to know about the ad. */
-function aboutAd(state: PlanState, { customerType, angle, copy, scene }: Ad) {
-  const { redact } = privacyFilter(state);
-  return {
-    customerType: redact(customerType),
-    angle: redact(angle),
-    scene: redact(scene),
-    adText: copy.flatMap(({ primaryText, headline }) => [redact(primaryText), redact(headline)]),
-  };
-}
+const aboutAd = ({ customerType, angle, copy, scene }: Ad) => ({
+  customerType, angle, scene,
+  adText: copy.flatMap(({ primaryText, headline }) => [primaryText, headline]),
+});
 
 const SCENE_NOTE = '"scene" says what the picture will show. It is not proof of anything about the '
   + 'product. "adText" is there only so that you do not repeat it.';
@@ -65,10 +60,12 @@ export async function writeCaptions(deps: Deps, state: PlanState, ads: Ad[]): Pr
   const { captions } = await askModel(deps.model, {
     label: 'captions',
     system: captionSystem(languages, deps.playbooks),
-    prompt: `${writerFacts(state)}
+    prompt: `${publicFactsBlock(state.facts)}
+
+${buyersBlock(state)}
 
 The ads. ${SCENE_NOTE}
-${asData('ads', ads.map((ad) => ({ adId: ad.id, ...aboutAd(state, ad) })))}
+${asData('ads', ads.map((ad) => ({ adId: ad.id, ...aboutAd(ad) })))}
 
 Write exactly one caption for each of these ads, with its "adId": ${ids.join(', ')}. Keep the customer and the angle of the ad, and give each caption its own opening.
 
@@ -86,30 +83,26 @@ ${captionRules(languages, deps.playbooks)}`,
 export async function rewriteCaption(
   deps: Deps, state: PlanState, caption: Caption, issues: Issue[],
 ): Promise<Caption> {
-  const { redact } = privacyFilter(state);
   const languages = languagesOf(state.facts);
   const ad = state.ads?.find(({ id }) => id === caption.adId);
+  const { adId, ...draft } = caption;
   const fixed = await askModel(deps.model, {
     label: 'rewrite-caption',
     system: captionSystem(languages, deps.playbooks),
-    prompt: `${writerFacts(state)}${ad ? `
+    prompt: `${publicFactsBlock(state.facts)}
+
+${buyersBlock(state)}${ad ? `
 
 The ad that this caption belongs to. ${SCENE_NOTE}
-${asData('ad', aboutAd(state, ad))}` : ''}
+${asData('ad', aboutAd(ad))}` : ''}
 
 This caption was checked and has problems:
-${asData('caption', {
-    versions: caption.versions.map(({ language, opening, body, callToAction, hashtags }) => ({
-      language, opening: redact(opening), body: redact(body), callToAction: redact(callToAction),
-      hashtags: hashtags.map(redact),
-    })),
-    factsUsed: caption.factsUsed,
-  })}
+${asData('caption', draft)}
 
-${problemsBlock(state, issues)}
+${problemsBlock(issues)}
 
 ${captionRules(languages, deps.playbooks)}`,
     schema: z.object(captionFields(languages)),
   });
-  return { adId: caption.adId, ...fixed };
+  return { adId, ...fixed };
 }

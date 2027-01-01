@@ -100,6 +100,7 @@ Propose the next 1 to 3 questions, the most useful first.
 - If resalable, goal or past results are unknown and would change the sums or the structure, ask for them before you finish.
 - "why" is one short, plain line that says what the answer will change.
 - "canAppearInAds" is true only if the answer is something the owner would gladly tell customers. It is false if the answer may hold costs, suppliers, profit, sales figures, problems or details of a real person.
+- The ad writer also reads the question. So a question for the ads must not name a cost, profit, budget, supplier or anything else the owner would keep private.
 - Write "question" and "why" in the language the owner writes in, such as Bangla or English. Keep the words short and warm.
 - Set "done" to true, with no questions, when nothing is required and no answer would change the plan.`,
     schema,

@@ -9,7 +9,7 @@ Write 3 to 6 plain sentences that cover:
 1. **Setting:** one real place where this buyer would use or receive the product.
 2. **Light:** where it comes from and how it feels, such as soft morning light from the left.
 3. **Layout:** where the product sits, how large it is, and the camera height. The product is the clearest thing in the picture.
-4. **Empty space:** a calm area, such as the top third, where the owner can add text later. Ask for no writing in the picture, because generators often spell badly, above all in Bangla.
+4. **Empty space:** a calm area, such as the top third, where the owner can add text later. Ask for no added writing, because generators often spell badly, above all in Bangla. Never ask for a picture with no writing at all, because that could blank the product's own label.
 5. **Shape:** 4:5 upright for Facebook and Instagram feeds. 9:16 for stories and reels, with nothing important in the top 14%, the bottom 35% or close to the sides, because buttons cover those parts (Meta's Ads Guide for stories, checked 2027-01-02).
 
 ## Making it fit
@@ -32,4 +32,4 @@ People can be difficult for image generators. If a hand or person is not needed,
 
 ## Example
 
-"A wooden desk beside a window in a small home office. Soft morning light comes from the left. The product stands a little right of centre at eye level and fills about half of the frame. A notebook and a cup sit behind it, slightly out of focus. The top third is a plain, light wall left empty for text. No writing anywhere. Upright 4:5 picture."
+"A wooden desk beside a window in a small home office. Soft morning light comes from the left. The product stands a little right of centre at eye level and fills about half of the frame. A notebook and a cup sit behind it, slightly out of focus. The top third is a plain, light wall left empty for text. No added writing; the product keeps its own label. Upright 4:5 picture."

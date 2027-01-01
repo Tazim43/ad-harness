@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { FIELDS } from '../answers.js';
+import { answerText } from '../answers.js';
 import type { Deps } from '../deps.js';
 import { getFact, offerNumbers, publicFacts, type Fact } from '../facts.js';
 import { asData, askModel, DATA_RULE } from '../models/ask.js';
@@ -8,6 +8,7 @@ import type { PlaybookName, Playbooks } from '../playbooks.js';
 import { measuringRules, type StageRules } from '../rules.js';
 import type { PlanState } from '../state.js';
 import { expectedCost, planStructure, type ExpectedCost, type Stage, type Warning } from '../structure.js';
+import { ownerLanguage, photoDetailsBlock, publicFactsBlock, text } from './prompt-parts.js';
 
 /** Every figure of the plan. All of it comes from code. */
 export interface Numbers {
@@ -48,7 +49,7 @@ export function calculateNumbers(facts: Fact[], playbooks: Playbooks): Numbers |
   };
 }
 
-function currencyOf(facts: Fact[]): string {
+export function currencyOf(facts: Fact[]): string {
   const currency = getFact(facts, 'currency')?.text;
   if (!currency) throw new Error('An answer is missing: currency.');
   return currency;
@@ -59,6 +60,9 @@ const OFFER_KEYS = ['price', 'productCost', 'margin', 'deliveryCost', 'returnRat
 /** True when break-even rests on a guess. */
 const guessedBreakEven = (facts: Fact[]) =>
   OFFER_KEYS.some((key) => getFact(facts, key)?.source === 'estimate');
+
+export const aboutOrders = (orders: number) => (orders === 0 ? 'less than one order'
+  : orders === 1 ? 'about 1 order' : `about ${orders} orders`);
 
 /** The warnings that follow from the numbers, worded here so that every figure is right. */
 function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): string[] {
@@ -113,8 +117,7 @@ function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): 
   }
 
   if (warnings.includes('tiny_budget')) {
-    const orders = expectedOrders === 0 ? 'less than one order'
-      : expectedOrders === 1 ? 'about 1 order' : `about ${expectedOrders} orders`;
+    const orders = aboutOrders(expectedOrders);
     const budget = `Your budget of ${money(getFact(facts, 'budget')!.value!)}`;
     // The loss warning has already dealt with the cost of an order.
     const size = losing
@@ -132,7 +135,7 @@ function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): 
 }
 
 /** The figures as text. The model never sees an amount that it would have to convert. */
-export function figures(facts: Fact[], numbers: Numbers): string {
+function figures(facts: Fact[], numbers: Numbers): string {
   const money = (minor: number) => formatMoney(minor, currencyOf(facts));
   const offer = offerNumbers(facts);
   const { expected } = numbers;
@@ -160,40 +163,35 @@ export function figures(facts: Fact[], numbers: Numbers): string {
 }
 
 /** All facts with where they came from, and which of them no ad may show. */
-export function factsBlock(facts: Fact[]): string {
+function factsBlock(facts: Fact[]): string {
   const shown = new Set(publicFacts(facts));
   return asData('facts', facts.filter(({ key }) => key !== 'photo').map((fact) => ({
     about: fact.label,
-    answer: (FIELDS as Record<string, { choices?: Record<string, string> } | undefined>)[fact.key]
-      ?.choices?.[fact.text] ?? fact.text,
+    answer: answerText(fact),
     source: fact.source,
     ...(fact.source === 'photo' && { unconfirmed: true }),
     ...(!shown.has(fact) && { neverInAds: true }),
   })));
 }
 
-/** The instructions that the review and the strategy share. */
-export function plannerSystem(role: string, playbooks: Playbooks): string {
-  const names: PlaybookName[] = ['offers', 'angles', 'structure', 'objectives', 'measuring', 'meta-policy'];
+/** The instructions that the requests about buyers, the offer and the strategy share. */
+export function plannerSystem(
+  role: string, state: PlanState, names: PlaybookName[], playbooks: Playbooks,
+): string {
   return `You plan Facebook and Instagram ads together with a shop owner who is not used to making ads. ${role}
 
 ${DATA_RULE}
 
 Rules:
-- Use only the figures supplied. Never work out, change or invent a number.
+- Never work out, change or invent a number. Use one only as it is given to you.
 - Never promise sales, orders or any other result. Say what to test or check.
-- A figure marked as an estimate is called an estimate whenever you mention it.
-- A fact marked "neverInAds" must never appear in an ad or in anything a customer would see.
-- A fact marked "unconfirmed" was seen in the photo and not checked by the owner. Do not rely on it.
 - Claim nothing about the product or the offer that the facts do not say.
-- Write every text in the language the owner used in the first message. Keep names and labels as given. Use plain words.
+- Write every text in ${ownerLanguage(state)}. Keep names and labels as given. Use plain words.
 
 ${names.map((name) => `# Playbook: ${name}\n${playbooks.text[name]}`).join('\n\n')}`;
 }
 
-const text = z.string().trim().min(1);
-
-const schema = z.object({
+const buyersSchema = z.object({
   buyers: z.array(z.object({
     who: text.describe('A kind of buyer and their situation'),
     why: text.describe('The reason this buyer would care'),
@@ -202,16 +200,39 @@ const schema = z.object({
     objection: text.describe('What stops this buyer from ordering'),
     answer: text.describe('How to answer it using only known facts, or what the owner should find out'),
   })),
+});
+
+const concernsSchema = z.object({
   concerns: z.array(z.string()).describe('Weak points of the offer itself. Empty if there are none'),
 });
+
+/** Who buys and what stops them. The ads build on this, so the request holds no private fact. */
+function findBuyers({ model, playbooks }: Deps, state: PlanState) {
+  return askModel(model, {
+    label: 'buyers',
+    system: plannerSystem('Say who is likely to buy this product, and what may stop them.',
+      state, ['angles', 'meta-policy'], playbooks),
+    prompt: `${publicFactsBlock(state.facts)}${photoDetailsBlock(state.facts,
+      'They may help you picture the product. Do not rely on them:')}
+
+Give the likely buyers and what may stop them from ordering.`,
+    schema: buyersSchema,
+  });
+}
 
 /** Who buys, what stops them, and what is weak. Warnings about the numbers come from code. */
 export async function writeReview(deps: Deps, state: PlanState, numbers: Numbers): Promise<Review> {
   const fromNumbers = numberWarnings(state.facts, numbers, deps.playbooks);
-  const { buyers, objections, concerns } = await askModel(deps.model, {
+  const { buyers, objections } = await findBuyers(deps, state);
+  const { concerns } = await askModel(deps.model, {
     label: 'review',
-    system: plannerSystem(
-      'Review the product and the offer before any ad is written. Be direct and kind.', deps.playbooks),
+    system: `${plannerSystem('Review the offer before any ad is written. Be direct and kind.', state,
+      ['offers', 'angles', 'structure', 'objectives', 'measuring', 'meta-policy'], deps.playbooks)}
+
+About the data in this request:
+- A figure marked as an estimate is called an estimate whenever you mention it.
+- A fact marked "neverInAds" is private. Only the owner reads your answer, so you may mention it, but never suggest putting it in an ad.
+- A fact marked "unconfirmed" was seen in the photo and not checked by the owner. Do not rely on it.`,
     prompt: `${asData('first message', state.idea)}
 
 ${factsBlock(state.facts)}
@@ -222,8 +243,8 @@ ${figures(state.facts, numbers)}
 The owner already sees these warnings about the numbers. Do not repeat them:
 ${fromNumbers.map((warning) => `- ${warning}`).join('\n') || '- none'}
 
-Give the likely buyers, what may stop them, and any weak points of the offer. The ad writer will read the buyers and the objections, so keep everything marked "neverInAds" out of those two.`,
-    schema,
+Give any weak points of the offer.`,
+    schema: concernsSchema,
   });
   return {
     buyers, objections,

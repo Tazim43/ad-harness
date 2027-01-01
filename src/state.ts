@@ -79,6 +79,8 @@ const StrategySchema: z.ZodType<Strategy> = z.strictObject({
     }),
     why: z.string(),
   })),
+  // Empty in a plan from before this field.
+  structureWhy: z.string().default(''),
   winnerRule: z.string().nullable(),
 });
 
