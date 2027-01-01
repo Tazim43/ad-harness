@@ -9,21 +9,23 @@ export interface OfferNumbers {
   resalable: boolean;
 }
 
-const MONEY_REASON = 'Please type one amount as a number, for example 1200.';
+const MONEY_REASON = 'Please type one amount as a full number in digits, for example 1200.';
 const PERCENT_REASON = 'Please type one percentage from 0 to 100, for example 15.';
 
-// A symbol or word next to the amount, such as a currency sign or name.
-const AFFIX = String.raw`(?:\p{L}*\p{Sc}|\p{L}[\p{L}\p{M}]*\.?)`;
-const AMOUNT = new RegExp(
-  String.raw`^(?<before>${AFFIX})?\s*(?<number>\d[\d,]*(?:\.\d+)?)\s*(?<after>${AFFIX})?$`, 'u');
-// Either no commas, groups of three, or groups of two ending in three (1,20,000).
-const GROUPED = /^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d+)?$/;
-// Words that change the size or meaning of a number. Ignoring one would guess wrong.
-const CHANGES_NUMBER = new Set([
-  'k', 'm', 'b', 'bn', 'mn', 'grand', 'dozen', 'hundred', 'thousand', 'million', 'billion',
-  'lac', 'lacs', 'lakh', 'lakhs', 'cr', 'crore', 'crores', 'hajar',
-  'শ', 'শত', 'শো', 'হাজার', 'লাখ', 'লক্ষ', 'কোটি', 'percent', 'pc',
-].map((word) => word.normalize()));
+// Everyday short forms that Intl lacks, by currency code.
+const SHORT_FORMS: Record<string, string[]> = {
+  BDT: ['Tk', 'taka', 'takas', 'টাকা'],
+  INR: ['Rs', 'rupee', 'rupees'],
+  LKR: ['Rs', 'rupee', 'rupees'],
+  NPR: ['Rs', 'rupee', 'rupees'],
+  PKR: ['Rs', 'rupee', 'rupees'],
+};
+
+// Whatever stands before the number, the number, and whatever stands after it.
+const AMOUNT = /^(?<before>\D*?)\s*(?<number>\d[\d,]*(?:\.\d+)?)\s*(?<after>\D*)$/u;
+// No commas, groups of three, or groups of two ending in three (1,20,000).
+const GROUPED =
+  /^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3})(?:\.\d+)?$/;
 
 /** Changes decimal digits of any script to 0-9. */
 export function toAsciiDigits(text: string): string {
@@ -44,6 +46,36 @@ function decimalsOf(currency: string): number {
   return currencyFormat(currency).resolvedOptions().maximumFractionDigits!;
 }
 
+/** Lower case, without the full stop of a short form such as "Tk.". */
+function plainWord(word: string): string {
+  return word.normalize().toLowerCase().replace(/(?<=[\p{L}\p{M}])\.$/u, '');
+}
+
+/** Every symbol, code and name that may stand next to an amount in this currency. */
+function wordsFor(currency: string): Set<string> {
+  const code = currency.toUpperCase();
+  const words = [code, ...(SHORT_FORMS[code] ?? [])];
+  for (const locale of ['en', 'bn']) {
+    for (const currencyDisplay of ['symbol', 'narrowSymbol', 'name'] as const) {
+      const format = new Intl.NumberFormat(locale, {
+        style: 'currency', currency: code, currencyDisplay,
+        // Without decimals, 1 gets the singular name.
+        minimumFractionDigits: 0, maximumFractionDigits: 0,
+      });
+      // 1 and 2 give the singular and plural names.
+      for (const amount of [1, 2]) {
+        const word = format.formatToParts(amount).find((part) => part.type === 'currency')?.value;
+        // A lone letter such as "K" or "L" is too easy to mean something else.
+        if (!word || /^\p{L}$/u.test(word)) continue;
+        words.push(word);
+        // The last word of a name is the unit: "US dollars" gives "dollars".
+        if (currencyDisplay === 'name') words.push(word.split(/\s/u).at(-1)!);
+      }
+    }
+  }
+  return new Set(words.map(plainWord));
+}
+
 /** "12.5" with 2 places is 1250. Returns undefined if it does not fit exactly. */
 function toUnits(number: string, places: number): number | undefined {
   const [whole = '', fraction = ''] = number.replaceAll(',', '').split('.');
@@ -56,10 +88,21 @@ export function parseMoney(text: string, currency: string): ParseResult {
   const refused: ParseResult = { ok: false, reason: MONEY_REASON };
   const found = AMOUNT.exec(toAsciiDigits(text.normalize()).trim())?.groups;
   if (!found) return refused;
-  const { before, after, number = '' } = found;
-  const changesNumber = [before, after].some(
-    (word) => word && CHANGES_NUMBER.has(word.toLowerCase().replace(/\.$/, '')));
-  if ((before && after) || changesNumber || !GROUPED.test(number)) return refused;
+  const { before = '', number = '', after = '' } = found;
+  const known = wordsFor(currency);
+  const unknown = [before, after]
+    .map((word) => plainWord(word.trim()))
+    .filter((word) => word !== '' && !known.has(word));
+  // A currency sign with none of this currency's signs in it belongs to another one.
+  const otherCurrency = unknown.some((word) =>
+    /\p{Sc}/u.test(word) && ![...known].some((own) => /\p{Sc}/u.test(own) && word.includes(own)));
+  if (otherCurrency) {
+    return {
+      ok: false,
+      reason: `That is a different currency. Please type the amount in ${currency.toUpperCase()}.`,
+    };
+  }
+  if (unknown.length > 0 || !GROUPED.test(number)) return refused;
   const minor = toUnits(number, decimalsOf(currency));
   return minor === undefined ? refused : { ok: true, minor };
 }
