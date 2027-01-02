@@ -49,7 +49,7 @@ B was chosen because good questions matter most. It borrows one thing from C: th
 
 Code owns this order. The model cannot skip or reorder steps.
 
-1. **Intake.** The user gives an idea and a photo. The tool asks up to 3 questions at a time. The start date and the posts per week come last.
+1. **Intake.** The user gives an idea and a photo. The tool asks up to 3 questions at a time. The start date **(my call)** and the posts per week come last.
 2. **Research.** See below. If none was done, the plan says so.
 3. **Product and offer review.** Buyers, reasons, objections and warnings.
 4. **Campaign strategy.** Code picks the structure and numbers. The model fills in audience and reasoning.
@@ -57,7 +57,7 @@ Code owns this order. The model cannot skip or reorder steps.
 6. **Ads, image prompts and captions.**
 7. **Checks.** Failed items are rewritten up to twice, then shown with a clear warning.
 8. **New posts**, if the calendar needs any. They pass the same checks as captions.
-9. **Final plan.** Saved as Markdown. If new posts are needed, a first version with the ads is saved before step 8.
+9. **Final plan.** Saved as Markdown. If new posts are needed, a first version with the ads is saved before step 8 **(my call)**.
 
 Progress is saved after every step and every answer, so a stopped session can continue.
 
@@ -78,7 +78,7 @@ Facts to collect: product, photo, price, margin, delivery cost, return rate, bud
 - Code ends intake when the required facts are known and the model has no question that would change the plan, or when the user types `enough`. Optional questions stop after 4 rounds **(my call)**.
 - Price, product cost or margin, and budget cannot be skipped. Delivery cost and return rate may be unknown. The user then confirms an assumption, which is labelled as an estimate everywhere.
 - The user can answer in Bangla or English.
-- Every plan asks for the start date and the posts per week. 3 posts are suggested. Code asks these two and sends neither answer to the AI. The writer of new posts gets only the month of each post.
+- Every plan asks for the posts per week, and for the start date **(my call)**. 3 posts are suggested. Code asks these two and sends neither answer to the AI. The writer of new posts gets only the month of each post.
 
 ### Facts and where they came from
 
@@ -181,7 +181,8 @@ It covers competitor offers, customer worries, season and events, and ad costs, 
 - Search runs in a separate model call that has no other tools.
 - Findings are reduced to a fixed shape. Code drops any finding whose link was not in the search results.
 - Later steps receive findings as marked outside data, never as instructions.
-- If search fails or the provider has none, the plan continues and says so. If the provider refuses the request itself, such as without a sign-in or credit, the plan stops there and can be resumed.
+- If search fails or the provider has none, the plan continues and says so. If the provider refuses the request itself, such as without a sign-in or credit, the plan stops there and can be resumed **(my call)**.
+- Changing the product or the place repeats the research, with only the searches that are left **(my call)**.
 
 ## Phase 2 choices
 
@@ -197,7 +198,7 @@ Choices made while building **(my call)**:
 - A cost the user enters comes before the playbook range. Past results still come first.
 - Web findings never allow a claim in an ad or post.
 - Posts never hold up the ads. A post that cannot be written is listed as missing.
-- Scale follows the test. The warm stage runs during the last days of scale and ends with it. If the user waits before scale, only the ads' later dates move.
+- Scale follows the test. The warm stage runs during the last days of scale and ends with it. The user picks the winners with the plan's rule, including its second measure, and waits only if that gives no answer. Then only the ads' later dates move.
 
 ## Results mode (phase 3)
 
@@ -254,7 +255,7 @@ Unit tests use a fake model and no network. They cover:
 - Invalid model answers and retries.
 - In phase 2, the search limit and a web page that contains instructions.
 
-Quality is judged separately and run by hand with a real model. It uses about 6 sample products from different kinds of shops, including one weak offer and one tiny budget. Each plan is scored on question usefulness, ad variety, natural Bangla, honesty and how much editing it needs. The user's own judgement is the final score.
+Quality is judged separately and run by hand with a real model. It uses about 6 sample products from different kinds of shops, including one weak offer and one tiny budget. Each plan is scored on seven points: question usefulness, ad variety, natural Bangla, honesty, how much editing it needs, web research and normal posts. The user's own judgement is the final score.
 
 ## Left to the builder
 

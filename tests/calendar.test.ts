@@ -146,7 +146,7 @@ describe('the stages', () => {
       [...Array(5).fill('t'), ...Array(3).fill('s'), ...Array(7).fill('sw')]);
     const noted = days.filter(({ ads }) => ads.some(({ note }) => note));
     expect(noted.map(({ date }) => date)).toEqual(['2027-01-09']);
-    expect(noted[0]!.ads[0]!.note).toMatch(/choose the winning ads.*too few orders.*wait/i);
+    expect(noted[0]!.ads[0]!.note).toMatch(/choose the winning ads.*wait only if/i);
   });
 });
 

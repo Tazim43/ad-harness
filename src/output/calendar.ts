@@ -4,6 +4,7 @@ import { dateInWords } from '../dates.js';
 import { getFact } from '../facts.js';
 import type { PlanState } from '../state.js';
 import type { Strategy } from '../steps/strategy.js';
+import type { StageName } from '../structure.js';
 import { CAMPAIGN_NAMES } from './figures.js';
 import { hasCheck } from './issues.js';
 import { plainLink } from './research.js';
@@ -48,16 +49,22 @@ export function calendarSection(state: PlanState): string[] {
   const perWeek = getFact(facts, 'postsPerWeek');
   if (!strategy || !days || !start || !perWeek) return [];
   const dates = stageDates(start.text, strategy.numbers.stages);
-  const numberOf = (name: string) => strategy.campaigns.findIndex(({ stage }) => stage === name) + 1;
+  const numberOf = (name: StageName) => strategy.campaigns.findIndex(({ stage }) => stage === name) + 1;
 
+  /** The notes that matter for the ads themselves. Those about a caption stand with its post. */
+  const startLine = (name: StageName) => {
+    const toCheck = (state.ads ?? []).filter(({ id, stage }) =>
+      stage === name && hasCheck(state.issues ?? [], id, ['ad', 'image'])).map(({ id }) => inline(id));
+    return `Start the ${CAMPAIGN_NAMES[name]} campaign (Campaign ${numberOf(name)}).`
+      + (toCheck.length > 0 ? ` **Check** the notes at ${toCheck.join(', ')} first.` : '');
+  };
   const postLine = ({ kind, id }: DayPost) =>
     (kind === 'caption' ? captionLine(state, strategy, id) : newPostLine(state, id));
   const entries = days.flatMap(({ date, ads, post, events = [] }) => {
     const lines = [
       // Before the campaign that waits for it.
       ...ads.flatMap(({ note }) => (note ? [note] : [])),
-      ...dates.filter(({ first }) => first === date).map(({ stage }) =>
-        `Start the ${CAMPAIGN_NAMES[stage]} campaign (Campaign ${numberOf(stage)}).`),
+      ...dates.filter(({ first }) => first === date).map(({ stage }) => startLine(stage)),
       ...(post ? [postLine(post)] : []),
       ...events.map(({ summary, url, note }) =>
         `Event (${note}): ${inline(visibleLine(summary))} Page: ${plainLink(url)}`),

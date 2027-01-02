@@ -96,13 +96,13 @@ Before the strategy, the tool searches the web **at most 8 times for each plan**
 - what ads cost,
 - one more thing that matters for your product, such as sizes or safety.
 
-You see what it found, with links, when you are asked to approve the strategy. It is also in your plan file. **Web pages can be wrong or old, so open the link before you rely on a point.** What it finds can shape who the ads are for, but it changes none of your figures, and the tool is told never to use it as a claim in an ad. If a search fails, the plan goes on and says what is missing.
+When you are asked to approve the strategy, the screen shows the main points, with links. Your plan file shows all of them. **Web pages can be wrong or old, so open the link before you rely on a point.** What it finds can shape who the ads are for, but it changes none of your figures, and the tool is told never to use it as a claim in an ad. If a search fails, the plan goes on and says what is missing.
 
 ## The calendar and the posts
 
 Your plan has a calendar that says, day by day, which campaign to start and what to post. Each ad comes with a caption, so its picture can also be a normal post. The calendar uses those first. If you want more posts than that, the tool writes new ones, each with its own caption and image prompt.
 
-Dates of events come from web pages, so they are marked "check the date". If the test campaign has brought too few orders to choose the best ads, wait before you start the next campaign. Only the later dates of the ads then move.
+Dates of events come from web pages, so they are marked "check the date". Before you start the campaign after a test, choose the best ads with the rule in your plan. When the goal is orders, the rule has a second measure for a test with few orders. Wait only if the rule gives no answer, for example because hardly anyone has seen the ads, written or ordered. If the test keeps running while you wait, it costs more than planned. Only the later dates of the ads move.
 
 ## Commands
 
@@ -169,7 +169,7 @@ The tool does not publish anything and does not connect to your Meta account.
 
 ## Costs
 
-Every real AI call and web search costs money, charged to your Claude account. One plan takes several calls and up to 8 searches. It takes more calls when you want more posts, when ads or posts have to be rewritten, or when you change your answers. `fix-image` also makes calls. Check the prices and set a spending limit with your provider. This is separate from the money you spend on ads.
+Every real AI call and web search costs money, charged to your Claude account. One plan takes about 20 or more calls and up to 8 searches. It takes more calls when you want more posts, when ads or posts have to be rewritten, or when you change your answers. `fix-image` also makes calls. Check the prices and set a spending limit with your provider. This is separate from the money you spend on ads.
 
 ## What it does not do
 

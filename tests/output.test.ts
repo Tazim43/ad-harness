@@ -4,7 +4,7 @@ import type { Fact } from '../src/facts.js';
 import { buildImagePrompt } from '../src/image-prompt.js';
 import { formatMoney } from '../src/money.js';
 import { FakeModel } from '../src/models/fake.js';
-import { missingPosts } from '../src/calendar.js';
+import { JUDGE_TEST, missingPosts } from '../src/calendar.js';
 import { renderPlan, renderStrategy } from '../src/output.js';
 import { PlanStateSchema, type PlanState } from '../src/state.js';
 import { loadPlaybooks, type Playbooks } from '../src/playbooks.js';
@@ -13,7 +13,7 @@ import type { Caption } from '../src/steps/captions.js';
 import type { Post } from '../src/steps/posts.js';
 import { findUnsupportedClaims } from '../src/steps/claims.js';
 import { calculateNumbers, type Numbers } from '../src/steps/review.js';
-import { INTERESTS_NOTE, type Strategy } from '../src/steps/strategy.js';
+import { INTERESTS_NOTE, winnerRule, type Strategy } from '../src/steps/strategy.js';
 
 let playbooks: Playbooks;
 beforeAll(async () => { playbooks = await loadPlaybooks('playbooks'); });
@@ -625,11 +625,46 @@ describe('the calendar', () => {
     const scale = dayOf(out, 'Saturday, 9 January 2027');
     expect(scale).toMatch(/Judge the test first.*wait/);
     expect(scale.indexOf('Judge the test')).toBeLessThan(scale.indexOf('Start the Scale campaign'));
-    expect(scale).toMatch(/later dates of the ads then move.*Events keep their dates, and the posts need not move/);
+    expect(scale).toMatch(/If you wait, the later dates of the ads move by as many days\. Events keep their dates, and the posts need not move/);
     expect(calendarOf(out).match(/Judge the test first/g)).toHaveLength(1);
     expect(out).not.toMatch(/every later date/i);
-    expect(renderStrategy(full())).toContain('The later dates of the ads then move too.');
     expect(renderPlan(dated(3, {}, 300000))).not.toContain('Judge the test');
+  });
+
+  test.each(['orders', 'messages', 'awareness'] as const)(
+    'the advice to wait agrees with the rule for choosing winners for the goal %s, everywhere', (goal) => {
+      const state = full();
+      state.facts = [...state.facts, fact('goal', goal)];
+      const rule = winnerRule(goal, 'messenger', 5);
+      state.strategy = { ...state.strategy!, winnerRule: rule };
+      const scale = dayOf(renderPlan(state), 'Saturday, 9 January 2027');
+      const dates = renderStrategy(state).split('DATES')[1]!.split('\n\n')[0]!;
+      for (const text of [scale, dates]) {
+        expect(text).toContain(JUDGE_TEST);
+        expect(text).not.toMatch(/too few/i);
+      }
+      // Only the rule for orders has a second measure, for when there are too few of them.
+      expect(rule.includes('If no ad has that many')).toBe(goal === 'orders');
+      expect(JUDGE_TEST).toMatch(/also when it (?:names|uses) a second measure/);
+      expect(JUDGE_TEST).toMatch(/Wait only if .*no answer.*hardly anyone has seen the ads, written or ordered/);
+    });
+
+  test('says what happens to the test while the owner waits', () => {
+    expect(JUDGE_TEST).toMatch(/may keep running.*costs more than planned.*pause it and decide with what there is/);
+  });
+
+  test('the playbook gives the same advice', () => {
+    expect(playbooks.text.measuring).toMatch(/too few orders.*second measure/i);
+    expect(playbooks.text.measuring).not.toContain('Wait for enough orders before judging.');
+  });
+
+  test('names the ads whose notes must be read before their campaign starts', () => {
+    const out = renderPlan(full({ issues: [issue('test-3', 'ad', 'A.'), issue('test-4', 'image', 'B.'),
+      issue('test-5', 'caption', 'C.'), issue('warm-1', 'ad', 'D.', 'claims_not_checked')] }));
+    const startOf = (date: string) => lines(dayOf(out, date)).find((line) => line.includes('Start the'))!;
+    expect(startOf('Monday, 4 January 2027')).toContain('**Check** the notes at test-3, test-4 first.');
+    expect(startOf('Saturday, 9 January 2027')).not.toContain('Check');
+    expect(startOf('Tuesday, 12 January 2027')).toContain('**Check** the notes at warm-1 first.');
   });
 
   test('names each post with what it is about and where its text is, without the text', () => {
@@ -664,8 +699,8 @@ describe('the calendar', () => {
   test('marks a post that needs checking, but not for a note about the text of the ad', () => {
     const out = renderPlan(full({ issues: [issue('test-1', 'caption', 'A.'), issue('test-2', 'image', 'B.'),
       issue('test-3', 'ad', 'C.'), issue('test-4', 'ad', 'D.', 'claims_not_checked'), issue('post-2', 'image', 'E.')] }));
-    const marked = daysOf(out).filter((entry) => entry.includes('**Check'))
-      .map((entry) => /(?:test|scale|warm|post)-\d/.exec(entry)![0]);
+    const marked = daysOf(out).flatMap((entry) => lines(entry))
+      .filter((line) => line.includes('Post:') && line.includes('**Check')).map((entry) => /(?:test|scale|warm|post)-\d/.exec(entry)![0]);
     expect(marked.sort()).toEqual(['post-2', 'test-1', 'test-2', 'test-4']);
   });
 
