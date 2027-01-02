@@ -155,10 +155,11 @@ export function shareText(state: PlanState, strategy: Strategy, rule: StageRules
       + `${money(share.adBudget)}, which could bring ${aboutOrders(share.orders)}${ESTIMATE}.`,
     'Meta does not share it evenly: some ads get much more than others.',
     ...(share.enoughToJudge ? [] : [
-      `Most ads will not reach the ${rule.judgeAfterOrders} orders needed to judge them, so the `
-        + 'result is a first sign and not proof.',
-      ...(fallback ? ['The winners will then probably be chosen by the second measure in the rule '
-        + 'for choosing them, not by cost per order.'] : []),
+      `Many of the ads may not reach the ${rule.judgeAfterOrders} orders needed to judge their `
+        + 'cost per order, so the cost per order is a first sign and not proof. The stop rule for '
+        + 'an ad with no orders still applies.',
+      ...(fallback ? [`If no ad reaches ${rule.judgeAfterOrders} orders, use the second measure `
+        + 'in the rule for choosing winners.'] : []),
     ]),
   ].join(' ')];
 }
@@ -169,5 +170,5 @@ export function shareLine(state: PlanState, numbers: Numbers, rule: StageRules):
   if (!share) return [];
   return [`Even share: ${moneyFor(state)(share.adBudget)} for each of ${share.ads} ads, `
     + `${aboutOrders(share.orders)} each${ESTIMATE}. Meta does not share evenly`
-    + `${share.enoughToJudge ? '' : ', so results are a first sign, not proof'}.`];
+    + `${share.enoughToJudge ? '' : ', so cost per order is only a first sign, not proof'}.`];
 }

@@ -1,6 +1,8 @@
 import { getFact } from '../facts.js';
 import type { PlanState } from '../state.js';
+import type { Issue } from '../steps/ads.js';
 import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
+import type { StageName } from '../structure.js';
 import {
   adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
   GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, ORDER_NOTE, ruleLines,
@@ -53,14 +55,21 @@ function strategySections(state: PlanState, strategy: Strategy): string[] {
   ];
 }
 
+/** A note about a whole campaign carries the name of the stage in place of an ad. */
+function issueLine(issue: Issue): string {
+  const { adId, part } = issue;
+  const about = Object.hasOwn(CAMPAIGN_NAMES, adId)
+    ? `${CAMPAIGN_NAMES[adId as StageName]} campaign` : `${adId} (${part})`;
+  return `${about}: ${ownerText(issue)}`;
+}
+
 export function renderStrategy(state: PlanState): string {
   const { review, strategy } = state;
   const bullets = (texts: string[]) => texts.map((one) => `  - ${oneLine(one)}`);
   return [
     ...section('WARNINGS', bullets(review?.warnings ?? [])),
     ...(strategy ? strategySections(state, strategy) : [NO_STRATEGY]),
-    ...section('ADS TO CHECK', bullets((state.issues ?? []).map(({ adId, part, ...issue }) =>
-      `${adId} (${part}): ${ownerText({ adId, part, ...issue })}`))),
+    ...section('ADS TO CHECK', bullets((state.issues ?? []).map(issueLine))),
     ...section('POINTS TO THINK ABOUT', bullets(review?.concerns ?? [])),
     NOT_GUARANTEED,
   ].join('\n\n');

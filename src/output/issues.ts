@@ -1,4 +1,5 @@
 import { NOT_BACKED, UNKNOWN_FACT } from '../checks.js';
+import { CORE_KEYS } from '../facts.js';
 import type { Ad, Issue } from '../steps/ads.js';
 import { inline } from './text.js';
 
@@ -6,12 +7,30 @@ import { inline } from './text.js';
 
 const NOT_CHECKED = 'claims_not_checked';
 
+// Only names that no one writes in ordinary text, so that a word such as "iPhone" stays.
+const FIELD_NAMES = ['factsUsed', 'primaryText', 'callToActions?', 'adId', 'customerType',
+  ...CORE_KEYS.filter((key) => /[A-Z]/.test(key))];
+const INTERNAL_NAME = new RegExp(`\\b(?:${FIELD_NAMES.join('|')})\\b|\\bextra:\\d`);
+
+/** For a sentence of the claim checker that the owner should not see. */
+const GENERAL: Record<string, string> = {
+  unsupported_claim: 'Nothing you told us for ads backs up this claim. Take it out unless it is true.',
+  meta_policy: 'This may break Meta\'s ad rules. Check the wording before you publish.',
+  untrue_image: 'The picture described here may show something untrue. Check the generated picture '
+    + 'with care.',
+};
+
 /**
  * What the owner reads. A `detail` without owner wording is shown as it is, except where it speaks
  * to the writer, which plans saved before the owner wording do.
  */
 export function ownerText({ rule, detail, forOwner }: Issue): string {
   if (forOwner) return forOwner;
+  const general = GENERAL[rule];
+  if (general && INTERNAL_NAME.test(detail)) {
+    // The quoted words come first, and are the text being checked.
+    return `${/^"[\s\S]*?": /.exec(detail)?.[0] ?? ''}${general}`;
+  }
   if (rule === 'unknown_fact') return UNKNOWN_FACT;
   if (rule === 'claim_words') return detail.replace(/ No fact listed in "factsUsed".*$/s, ` ${NOT_BACKED}`);
   if (rule === 'number') {

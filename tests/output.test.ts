@@ -3,11 +3,13 @@ import { checkAd, checkCaption, checkSet, type CheckContext } from '../src/check
 import type { Fact } from '../src/facts.js';
 import { buildImagePrompt } from '../src/image-prompt.js';
 import { formatMoney } from '../src/money.js';
+import { FakeModel } from '../src/models/fake.js';
 import { renderPlan, renderStrategy } from '../src/output.js';
 import { loadPlaybooks, type Playbooks } from '../src/playbooks.js';
 import type { PlanState } from '../src/state.js';
 import type { Ad, Issue } from '../src/steps/ads.js';
 import type { Caption } from '../src/steps/captions.js';
+import { findUnsupportedClaims } from '../src/steps/claims.js';
 import { calculateNumbers, type Numbers } from '../src/steps/review.js';
 import { INTERESTS_NOTE, type Strategy } from '../src/steps/strategy.js';
 
@@ -185,7 +187,10 @@ describe('what a small budget can show', () => {
     const inTest = inRules(out, '### Test campaign', '### Scale campaign');
     expect(inTest).toMatch(/each of the 4 ads gets about \$900\.00.*about 3 orders \(estimate\)/);
     expect(inTest).toContain('Meta does not share it evenly');
-    expect(inTest).toContain('Most ads will not reach the 5 orders');
+    expect(inTest).toContain('Many of the ads may not reach the 5 orders needed to judge their cost per order');
+    expect(inTest).toContain('The stop rule for an ad with no orders still applies.');
+    expect(inTest).toContain('If no ad reaches 5 orders, use the second measure in the rule for choosing winners.');
+    expect(inTest).not.toMatch(/probably|most ads/i);
     expect(inTest).toContain('first sign and not proof');
     expect(inTest).toContain('second measure');
     const inScale = inRules(out, '### Scale campaign', '## What was not done');
@@ -220,11 +225,55 @@ describe('what a small budget can show', () => {
     }
   });
 
+  test('says on both that cost per order is only a first sign', () => {
+    for (const render of [renderPlan, renderStrategy]) {
+      expect(render(stateFor())).toMatch(/first sign(,| and) not (proof)/);
+      expect(render(stateFor())).toMatch(/cost per order is (only )?a first sign/);
+    }
+  });
+
   test('says after a raise that the money runs out sooner', () => {
     for (const render of [renderPlan, renderStrategy]) {
       expect(render(stateFor())).toMatch(/daily budget from.*runs out sooner.*unless you add more/);
     }
   });
+});
+
+describe('the button', () => {
+  const wrong: Issue = { adId: 'test-1', part: 'ad', rule: 'call_to_action', detail: 'Wrong button.' };
+
+  test('is not offered for choosing while a note says it is wrong', () => {
+    const state = stateFor({}, { issues: [wrong] });
+    state.ads![0] = adFor('test-1', { callToAction: 'Shop now' });
+    const out = renderPlan(state);
+    const first = between(out, 'Ad test-1', 'Ad test-2');
+    expect(first).toContain('**Call to action:** see the note above');
+    expect(first).not.toContain('Shop now');
+    expect(between(out, 'Ad test-2', 'Ad test-3')).toContain('(choose this button): Send message');
+  });
+
+  test.each([[['Send message'], 'Choose this instead: "Send message".'],
+    [['Order now', 'Send message'], 'Choose one of these instead: "Order now", "Send message".']])(
+    'with %j allowed says which to choose', (callToActions, said) => {
+      const [found] = checkAd(adFor('test-1', { callToAction: 'Shop now' }), { facts: factsFor(), playbooks,
+        languages: ['bangla', 'english'], callToActions, year: 2027 })
+        .filter(({ rule }) => rule === 'call_to_action');
+      expect(found!.forOwner).toContain(said);
+    });
+});
+
+test.each([1, 3])('the note for %i ads instead of 2 fits', (written) => {
+  const ads = Array.from({ length: written }, (_, i) => adFor(`test-${i + 1}`));
+  const [found] = checkSet(ads, [{ name: 'test', newAds: 2, winnerSlots: 0, budget: 1, days: 1, dailyBudget: 1 }]);
+  expect(found!.forOwner).toContain('with fewer, you learn less; with more, each ad gets less money');
+  expect(found!.forOwner).not.toContain('enough');
+});
+
+test('a note about a whole campaign is not labelled as an ad on the screen', () => {
+  const out = renderStrategy(stateFor({}, { issues: [issue('test', 'ad', 'Wrong number of ads.', 'count'),
+    issue('scale-1', 'caption', 'Caption problem.')] }));
+  expect(out).toContain('- Test campaign: Wrong number of ads.');
+  expect(out).toContain('- scale-1 (caption): Caption problem.');
 });
 
 describe('a losing offer', () => {
@@ -313,6 +362,35 @@ describe('notes for the owner', () => {
       expect(out).not.toMatch(INTERNAL);
       for (const quoted of ['"777"', '"888"', '"Shop now"', '"Same angle"']) expect(out).toContain(quoted);
     }
+  });
+
+  /** What the claim checker gives when its sentence names internal fields. */
+  async function claimIssues(problem: string): Promise<Issue[]> {
+    const found = (part: string, kind: string, quote: string) => ({ adId: 'test-1', part, kind, quote, problem });
+    const model = new FakeModel({ claims: [{ issues: [found('ad', 'claim', 'second line'),
+      found('ad', 'policy', 'second line'), found('image', 'claim', 'A desk')] }] });
+    return findUnsupportedClaims({ model, playbooks } as never, stateFor(), [adFor('test-1')], []);
+  }
+
+  test.each(['factsUsed', 'primaryText', 'callToAction', 'adId', 'productCost', 'extra:1'])(
+    'a claim checker sentence with %s is replaced for the owner only', async (name) => {
+      const issues = await claimIssues(`Take it out of ${name}.`);
+      expect(issues.map(({ rule }) => rule))
+        .toEqual(['unsupported_claim', 'meta_policy', 'untrue_image']);
+      for (const { detail } of issues) expect(detail).toContain(name);
+      for (const render of [renderPlan, renderStrategy]) {
+        const out = render(stateFor({}, { issues })).replace(/\\/g, '');
+        expect(out).not.toContain(name);
+        expect(out).toContain('"second line"');
+        expect(out).toContain('"A desk"');
+        for (const general of [/Nothing you told us for ads backs up this claim/, /may break Meta's ad rules/,
+          /may show something untrue/]) expect(out).toMatch(general);
+      }
+    });
+
+  test('a plain claim checker sentence is shown as it is, also with a name like iPhone', async () => {
+    const issues = await claimIssues('No answer of yours says it fits an iPhone.');
+    expect(renderPlan(stateFor({}, { issues }))).toContain('No answer of yours says it fits an iPhone.');
   });
 
   test('never name a private value that the ad did not hold', () => {

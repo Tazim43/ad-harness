@@ -308,9 +308,10 @@ export function checkAd(ad: Ad, ctx: CheckContext): Issue[] {
   ]).map((problem) => ({ rule: 'length', ...problem }));
   if (!ctx.callToActions.includes(ad.callToAction)) {
     const wrong = `The button "${ad.callToAction}" does not fit this campaign.`;
+    const choose = ctx.callToActions.length > 1 ? 'Choose one of these instead' : 'Choose this instead';
     problems.push({ rule: 'call_to_action',
       detail: `${wrong} Use: ${quoted(ctx.callToActions)}.`,
-      forOwner: `${wrong} Choose this instead: ${quoted(ctx.callToActions)}.` });
+      forOwner: `${wrong} ${choose}: ${quoted(ctx.callToActions)}.` });
   }
   const versions = ad.copy.map(({ language, primaryText, headline }): Version =>
     ({ language, parts: { 'primary text': primaryText, headline }, hashtags: [] }));
@@ -342,7 +343,9 @@ export function checkSet(ads: Ad[], stages: Stage[]): Issue[] {
     if (written !== wanted) {
       const detail = `The campaign "${name}" has ${written} new ads, but it should have ${wanted}.`;
       issues.push({ adId: name, part: 'ad', rule: 'count', detail,
-        forOwner: `${detail} Check that the ads there are enough before you start it.` });
+        forOwner: `The campaign "${name}" has ${written} new ${written === 1 ? 'ad' : 'ads'}, but the `
+          + `plan is for ${wanted}. Check its ads before you start it: with fewer, you learn less; `
+          + 'with more, each ad gets less money.' });
     }
   }
   const first = new Map<string, string>();

@@ -20,6 +20,7 @@ function captionBlocks(caption: Caption | undefined): string[] {
 export function adBlocks(ad: Ad, caption: Caption | undefined, issues: Issue[]): string[] {
   const about = (part: Issue['part']) =>
     issues.filter((one) => one.adId === ad.id && one.part === part).map(issueBlock);
+  const wrongButton = issues.some(({ adId, rule }) => adId === ad.id && rule === 'call_to_action');
   return [
     `#### Ad ${inline(ad.id)}: ${inline(ad.angle)}`,
     ...about('ad'),
@@ -29,7 +30,8 @@ export function adBlocks(ad: Ad, caption: Caption | undefined, issues: Issue[]):
       ...copyBlock(`Primary text (${LANGUAGE_NAMES[language]})`, primaryText),
       ...copyBlock(`Headline (${LANGUAGE_NAMES[language]})`, headline),
     ]),
-    `**Call to action** (choose this button): ${inline(ad.callToAction)}`,
+    wrongButton ? '**Call to action:** see the note above'
+      : `**Call to action** (choose this button): ${inline(ad.callToAction)}`,
     '**Image prompt** (paste it into an image generator and attach your product photo)',
     ...about('image'),
     fenced(buildImagePrompt(ad.scene)),
