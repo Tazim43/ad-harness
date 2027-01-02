@@ -5,6 +5,14 @@ export function oneLine(text: string): string {
   return text.replace(/\s+/gu, ' ').replace(/\p{Cc}/gu, '').trim();
 }
 
+/** Text from the web on one line, without characters that nobody can see. */
+export function visibleLine(text: string): string {
+  return text.replace(/\s+/gu, ' ')
+    // Bangla spelling needs a joiner (U+200C, U+200D) right after some letters, as in র‍্যাম and উদ্‌যাপন.
+    .replace(/(?<!\p{Script=Bengali})[\u200c\u200d]|(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu, '')
+    .trim();
+}
+
 /** The text as Markdown that shows as it is written. */
 export function inline(text: string): string {
   return oneLine(text)

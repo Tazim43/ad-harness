@@ -52,10 +52,10 @@ function factsOf(sample: z.infer<typeof sampleSchema>): Fact[] {
   return [...facts, photo, ...extra];
 }
 
-/** The sample as a plan whose questions are all answered, ready for the review. */
+/** The sample as a plan whose questions are all answered, ready for the research. */
 export function buildState(sample: Sample, base: PlanState): PlanState {
   return PlanStateSchema.parse({
-    ...base, step: 'review', idea: sample.idea, facts: factsOf(sample), ideaRead: true,
+    ...base, step: 'research', idea: sample.idea, facts: factsOf(sample), ideaRead: true,
     photoChecked: true, intakeDone: true, acceptedLoss: sample.acceptedLoss ?? false,
   });
 }

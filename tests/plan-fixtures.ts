@@ -5,6 +5,7 @@ import { FIELDS } from '../src/answers.js';
 import type { Deps } from '../src/deps.js';
 import type { CoreKey, Fact } from '../src/facts.js';
 import { FakeModel } from '../src/models/fake.js';
+import type { SearchResult } from '../src/models/types.js';
 import { loadPlaybooks } from '../src/playbooks.js';
 import { filePlanStore, type PlanState } from '../src/state.js';
 import { ScriptedUi, StoppedError } from '../src/ui.js';
@@ -87,8 +88,11 @@ export async function planAt(more: Partial<PlanState> = {}) {
     acceptedLoss: false, ...more,
   };
   await store.save(state);
-  const deps = (answers: (string | number)[], given: Record<string, unknown[]> = {}) => {
-    const model = new FakeModel(given);
+  const deps = (
+    answers: (string | number)[], given: Record<string, unknown[]> = {},
+    found?: Record<string, (Partial<SearchResult> | Error)[]>,
+  ) => {
+    const model = new FakeModel(given, found);
     const ui = new OwnerUi(answers);
     const all: Deps = { model, ui, playbooks, store, now: () => new Date('2027-01-02T13:00:00Z') };
     return { model, ui, deps: all, labels: () => model.calls.map(({ label }) => label) };

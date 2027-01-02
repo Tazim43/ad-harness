@@ -8,7 +8,8 @@ import {
 } from '../evals/run.js';
 import { buildState, loadSamples, SAMPLES_DIR, type Sample } from '../evals/samples.js';
 import { getFact } from '../src/facts.js';
-import type { ModelProvider, ModelRequest } from '../src/models/types.js';
+import type { ModelProvider, ModelRequest, SearchRequest } from '../src/models/types.js';
+import { MAX_SEARCHES, TOPICS } from '../src/research.js';
 import { PlanStateSchema, type PlanState } from '../src/state.js';
 import { calculateNumbers, type Numbers } from '../src/steps/review.js';
 import { ScriptedUi } from '../src/ui.js';
@@ -37,7 +38,7 @@ const ANGLES = ['Work', 'Gift', 'Travel', 'Home', 'Study'];
 const BANGLA = ['অফিস', 'উপহার', 'ভ্রমণ', 'বাড়ি', 'পড়াশোনা'];
 
 /** Answers every request of one sample with something that passes the checks. */
-function preparedModel(sample: Sample): ModelProvider & { calls: ModelRequest<unknown>[] } {
+function preparedModel(sample: Sample): ModelProvider & { calls: (ModelRequest<unknown> | SearchRequest)[] } {
   const state = buildState(sample, base);
   const { stages } = numbersOf(sample);
   const goal = (getFact(state.facts, 'goal')?.text ?? 'orders') as 'orders';
@@ -64,16 +65,25 @@ function preparedModel(sample: Sample): ModelProvider & { calls: ModelRequest<un
       ? { language, opening: 'কেমন আছেন?', body: 'সহজে বেছে নিন।', callToAction: 'আমাদের জানান।', hashtags: [] }
       : { language, opening: 'Looking around?', body: 'Have a calm look.', callToAction: 'Tell us.', hashtags: [] })),
   });
-  const calls: ModelRequest<unknown>[] = [];
+  const calls: (ModelRequest<unknown> | SearchRequest)[] = [];
+  const url = 'https://made-up.example/';
   return {
     name: 'fake',
     calls,
+    async search(req) {
+      calls.push(req);
+      return { text: 'A made-up point.', sources: [{ title: 'Made up', url }], searchesUsed: req.maxSearches,
+        passages: [{ text: 'A made-up point.', urls: [url] }], complete: true };
+    },
     async generate<T>(req: ModelRequest<T>): Promise<unknown> {
       calls.push(req);
       switch (req.label) {
         case 'questions':
           return { done: false, questions: [{ field: 'extra', question: 'Who bought last?',
             why: 'It picks the buyer.', canAppearInAds: false }] };
+        case 'research-question': return { question: 'What do buyers check first?' };
+        case 'findings':
+          return { findings: [{ summary: 'A made-up point.', passage: 1, link: url, eventDate: null }] };
         case 'buyers': return { buyers: [{ who: 'Neighbours', why: 'It is close by' }], objections: [] };
         case 'review': return { concerns: [] };
         case 'strategy':
@@ -106,7 +116,7 @@ describe('the samples', () => {
       expect(sample.note).toMatch(/made up/i);
       const state = buildState(sample, base);
       expect(PlanStateSchema.parse(state)).toEqual(state);
-      expect(state).toMatchObject({ step: 'review', idea: sample.idea, intakeDone: true });
+      expect(state).toMatchObject({ step: 'research', idea: sample.idea, intakeDone: true });
     }
   });
 
@@ -159,8 +169,10 @@ describe('a run', () => {
       expect(await readFile(join(out, name, 'questions.md'), 'utf8')).toContain('Who bought last?');
       expect(calls).toBe(model.calls.length);
       expect(calls).toBeLessThanOrEqual(mostCalls(numbersOf(sample).stages));
+      expect(model.calls.filter((call) => 'maxSearches' in call)).toHaveLength(TOPICS.length);
+      expect(plan).not.toContain('No web research was done');
       // No photo in the sample, so none is sent.
-      expect(model.calls.flatMap(({ images = [] }) => images)).toEqual([]);
+      expect(model.calls.flatMap((call) => ('images' in call ? call.images ?? [] : []))).toEqual([]);
     });
 
   test('the first questions see only what the idea tells', async () => {
@@ -181,7 +193,7 @@ describe('a run', () => {
     const [sample] = await loadSamples(dir);
     const model = preparedModel(sample!);
     await runSample(sample!, { model, playbooks, outDir: await folder(), log: () => {} });
-    expect(model.calls.find(({ label }) => label === 'ads')!.images).toHaveLength(1);
+    expect(model.calls.find(({ label }) => label === 'ads')).toMatchObject({ images: [{}] });
   });
 });
 
@@ -202,19 +214,23 @@ describe('choosing and counting', () => {
 
   test('counts each call, and stops before going over the limit', async () => {
     let sent = 0;
-    const counted = countingModel({ name: 'fake', generate: async () => (sent += 1) }, 2);
-    const request = { label: 'x', system: '', prompt: '', schema: null as never };
+    const counted = countingModel({ name: 'fake', generate: async () => (sent += 1),
+      search: async () => { sent += 1; return {} as never; } }, 2);
+    const request = { label: 'x', system: '', prompt: '', schema: null as never, maxSearches: 1 };
     await counted.model.generate(request);
-    await counted.model.generate(request);
+    await counted.model.search!(request);
     await expect(counted.model.generate(request)).rejects.toThrow('2');
+    await expect(counted.model.search!(request)).rejects.toThrow('2');
     expect([sent, counted.calls()]).toEqual([2, 2]);
+    expect(countingModel({ name: 'fake', generate: async () => 1 }, 2).model.search).toBeUndefined();
   });
 
   test('the highest number allows for retries and rewrites of every ad', () => {
     const { stages } = numbersOf(samples.find(({ name }) => name === 'handmade-gift')!);
     // One campaign with 3 ads: 6 first requests, 6 ad and 6 caption rewrites,
-    // 6 new captions and 12 more claim checks, each tried up to 3 times.
-    expect(mostCalls(stages)).toBe((4 + 2 + 1 + 6 + 6 + 6 + 12) * 3);
+    // 6 new captions and 12 more claim checks, each tried up to 3 times. The research adds one
+    // question and 5 readings, also tried up to 3 times, and 5 searches that are never repeated.
+    expect(mostCalls(stages)).toBe((4 + 2 + 1 + 6 + 6 + 6 + 12 + 1 + 5) * 3 + 5);
   });
 });
 
@@ -248,7 +264,14 @@ describe('the command', () => {
     expect(screen.text()).not.toContain('home-food');
     expect(screen.text()).toContain('claude-opus-5-6');
     expect(screen.text()).toContain(String(mostCalls(numbersOf(samples[0]!).stages)));
+    expect(screen.text()).toContain(`Web searches: never more than ${MAX_SEARCHES}.`);
     expect(screen.text()).toContain('Nothing was sent');
+  });
+
+  test('adds up the searches of all samples', async () => {
+    const screen = quiet();
+    await main([], { model: noCalls, ui: new ScriptedUi(['no']), isTerminal: true, outDir: await folder(), log: screen.log });
+    expect(screen.text()).toContain(`Web searches: never more than ${MAX_SEARCHES * samples.length}.`);
   });
 
   test('a missing sign-in ends it before the question', async () => {

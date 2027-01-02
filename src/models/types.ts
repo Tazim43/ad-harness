@@ -74,3 +74,8 @@ export class BadOutputError extends Error {
 export class ProviderError extends Error {
   override name = 'ProviderError';
 }
+
+/** No web search can work with this provider or account, so another try will not help. */
+export class SearchUnavailableError extends ProviderError {
+  override name = 'SearchUnavailableError';
+}

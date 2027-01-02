@@ -10,6 +10,7 @@ import { main } from '../src/cli.js';
 import { ClaudeModel } from '../src/models/claude.js';
 import { createProvider } from '../src/models/index.js';
 import { ProviderError, type ModelProvider, type ModelRequest } from '../src/models/types.js';
+import { SEARCH_SHARE, TOPICS } from '../src/research.js';
 import type { PlanState } from '../src/state.js';
 import { TerminalUi } from '../src/ui.js';
 import { APPROVE, FACTS, ID, planAt as newPlan, replies } from './plan-fixtures.js';
@@ -154,6 +155,29 @@ describe('stopping and errors', () => {
     const again = plan.deps([APPROVE], replies());
     expect(await main(['resume', ID], again.deps)).toBe(0);
     expect(existsSync(plan.store.planFile(ID))).toBe(true);
+  });
+
+  test('Ctrl-C during a web search keeps the count, and the plan goes on with the searches left', async () => {
+    const plan = await planAt({ step: 'research' });
+    const { deps, ui, model } = plan.deps([], replies());
+    let signal: AbortSignal | undefined;
+    const hanging: ModelProvider = { name: 'hanging', generate: (req) => model.generate(req), search: (req) => {
+      signal = req.signal;
+      setImmediate(() => process.emit('SIGINT'));
+      return new Promise(() => {});
+    } };
+    expect(await main(['resume', ID], { ...deps, model: hanging })).toBe(130);
+    expect(signal?.aborted).toBe(true);
+    expect(ui.text).toContain('Looking at what similar shops offer.');
+    expect(ui.text).toContain(resume);
+    const saved = await plan.saved();
+    expect(saved).toMatchObject({ step: 'research',
+      research: { searchesUsed: 2, doneTopics: [], findings: [], problems: [] } });
+
+    const again = plan.deps([APPROVE], { ...replies(), 'research-question': [{ question: 'Which size fits?' }] },
+      Object.fromEntries(TOPICS.map((topic) => [`search-${topic}`, [{ searchesUsed: SEARCH_SHARE[topic] }]])));
+    expect(await main(['resume', ID], again.deps)).toBe(0);
+    expect(again.model.searches.map(({ maxSearches }) => maxSearches)).toEqual([2, 2, 1, 1]);
   });
 
   test('a provider error is shown without a stack trace', async () => {

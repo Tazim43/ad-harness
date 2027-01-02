@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ClaudeModel } from '../src/models/claude.js';
 import { FakeModel } from '../src/models/fake.js';
 import {
-  BadOutputError, ProviderError, type SearchRequest, type SearchResult,
+  BadOutputError, ProviderError, SearchUnavailableError, type SearchRequest, type SearchResult,
 } from '../src/models/types.js';
 
 const req: SearchRequest = {
@@ -184,6 +184,8 @@ describe('ClaudeModel.search result', () => {
       asked('a'),
       found('a', page('https://user@evil.example/'), page('https://shop.example:pass@evil.example/'),
         page('https://evil.example/\u202egpj'), page('https://ev\u200bil.example/'), page('https://evil.example/\u0007'),
+        page('https://evil.example/a\ufe0fb'), page('https://evil.example/\u3164'), page('https://evil.example/\u034f'),
+        page('https://evil.example/\u2800'),
         page(TEAPOTS)),
       text('Done.', [cite('https://user@evil.example/')]),
     ]));
@@ -218,6 +220,17 @@ describe('ClaudeModel.search result', () => {
     expect(sources[1]?.title).toBe('Two lines[31m');
     expect(sources[2]?.title).toBe('');
     expect(sources[3]?.title).toBe('');
+  });
+
+  it('keeps the joiners that Bangla spelling needs, and removes other invisible characters', async () => {
+    const titleOf = async (title: string) =>
+      (await search(message([asked('a'), found('a', page(TEAPOTS, title)), text('Done.')]))).sources[0]!.title;
+    const [ram, celebrate] = ['\u09b0\u200d\u09cd\u09af\u09be\u09ae', '\u0989\u09a6\u09cd\u200c\u09af\u09be\u09aa\u09a8'];
+    expect(await titleOf(`${ram} ${celebrate}`)).toBe(`${ram} ${celebrate}`);
+    expect(await titleOf('te\u200da\u200cpot\u2800\ufe0f\u3164 \u200dend')).toBe('teapot end');
+    // Only the first joiner after a letter can belong to the spelling.
+    expect(await titleOf('\u09b0\u200d\u200d\u200c\u200b\u09cd\u09af')).toBe('\u09b0\u200d\u09cd\u09af');
+    expect(await titleOf('\u09b0\u200b\u200d\u09af')).toBe('\u09b0\u09af');
   });
 
   it('passes on instructions in a page as plain text and does nothing with them', async () => {
@@ -369,6 +382,7 @@ describe('ClaudeModel.search errors', () => {
     const { model } = claude(() => httpError(400, 'invalid_request_error', 'Web search is not enabled for this organization. raw-body'));
     const error = await problem(model.search(req));
     expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toBeInstanceOf(SearchUnavailableError);
     expect(error.message).toMatch(/web search is turned off/i);
     expect(error.message).not.toContain('raw-body');
   });

@@ -184,21 +184,25 @@ class Session {
   private stoppable(deps: Deps): Deps {
     const { signal } = this;
     const { model } = deps;
+    async function untilStopped<T>(send: () => Promise<T>): Promise<T> {
+      signal.throwIfAborted();
+      const stopped = Promise.withResolvers<never>();
+      const onStop = () => stopped.reject(signal.reason);
+      signal.addEventListener('abort', onStop, { once: true });
+      try {
+        return await Promise.race([send(), stopped.promise]);
+      } finally {
+        signal.removeEventListener('abort', onStop);
+      }
+    }
     return {
       ...deps,
       model: {
         name: model.name,
-        generate: async (req) => {
-          signal.throwIfAborted();
-          const stopped = Promise.withResolvers<never>();
-          const onStop = () => stopped.reject(signal.reason);
-          signal.addEventListener('abort', onStop, { once: true });
-          try {
-            return await Promise.race([model.generate({ ...req, signal }), stopped.promise]);
-          } finally {
-            signal.removeEventListener('abort', onStop);
-          }
-        },
+        generate: (req) => untilStopped(() => model.generate({ ...req, signal })),
+        ...(model.search && {
+          search: (req) => untilStopped(() => model.search!({ ...req, signal })),
+        }),
       },
     };
   }

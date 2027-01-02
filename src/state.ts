@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { CORE_KEYS } from './facts.js';
 import { loadPhoto } from './photo.js';
+import type { Finding, Research } from './research.js';
 import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
 import type { Numbers, Review } from './steps/review.js';
@@ -20,7 +21,7 @@ const FactSchema = z.strictObject({
 });
 
 const StepSchema = z.enum(
-  ['intake', 'review', 'strategy', 'approval', 'ads', 'checks', 'done']);
+  ['intake', 'research', 'review', 'strategy', 'approval', 'ads', 'checks', 'done']);
 export type Step = z.infer<typeof StepSchema>;
 
 /** The youngest and oldest age a saved or new audience may have. */
@@ -125,6 +126,24 @@ const IssueSchema: z.ZodType<Issue> = z.strictObject({
   forOwner: z.string().optional(),
 });
 
+const TopicSchema = z.enum(['competitors', 'worries', 'events', 'ad_costs', 'product']);
+
+const FindingSchema: z.ZodType<Finding> = z.strictObject({
+  topic: TopicSchema,
+  summary: z.string(),
+  url: z.string(),
+  title: z.string(),
+  readOn: z.iso.date(),
+  eventDate: z.iso.date().optional(),
+});
+
+const ResearchSchema: z.ZodType<Research> = z.strictObject({
+  searchesUsed: z.int().min(0),
+  doneTopics: z.array(TopicSchema),
+  findings: z.array(FindingSchema),
+  problems: z.array(z.string()),
+});
+
 // Strict, so that a field this version does not know is never dropped without a word.
 // A task that stores something new adds its optional field here.
 export const PlanStateSchema = z.strictObject({
@@ -149,6 +168,8 @@ export const PlanStateSchema = z.strictObject({
   askAgain: z.array(z.enum(CORE_KEYS)).optional(),
   /** Keys of answers with a number, until the user says whether they fit the new price or currency. */
   recheck: z.array(z.string()).optional(),
+  /** What the web said. Missing in plans that were past the questions before there was research. */
+  research: ResearchSchema.optional(),
   /** The first half of the review, until the whole review is there. */
   buyersFound: z.strictObject(BUYERS_FIELDS).optional(),
   review: ReviewSchema.optional(),
@@ -204,7 +225,7 @@ function randomPart(): string {
 }
 
 /** The user's own calendar date, not the date in London. */
-function localDate(now: Date): string {
+export function localDate(now: Date): string {
   const two = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }

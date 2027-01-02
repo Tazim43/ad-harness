@@ -8,6 +8,7 @@ import { runFlow } from '../src/flow.js';
 import type { ModelProvider } from '../src/models/types.js';
 import { inline } from '../src/output/text.js';
 import type { Playbooks } from '../src/playbooks.js';
+import { MAX_SEARCHES, TOPICS } from '../src/research.js';
 import { findModel, findPlaybooks } from '../src/setup.js';
 import { filePlanStore } from '../src/state.js';
 import { calculateNumbers } from '../src/steps/review.js';
@@ -35,32 +36,44 @@ export function chooseSamples(all: Sample[], args: string[]): Sample[] {
 
 export const saidYes = (typed: string) => typed.trim().toLowerCase() === 'yes';
 
+/** The research asks for one question, and reads the answer of each search. */
+const RESEARCH_CALLS = 1 + TOPICS.length;
+
 /** The requests of one sample when nothing needs to be rewritten. */
-const usualCalls = (stages: Stage[]) => 4 + 2 * stages.length + 1;
+const usualCalls = (stages: Stage[]) => 4 + RESEARCH_CALLS + TOPICS.length + 2 * stages.length + 1;
 
 /**
- * The most calls one sample can make: the first questions, buyers, review and strategy; ads and
+ * The most calls one sample can make: the first questions, the research, buyers, review and strategy; ads and
  * captions for each campaign; then each ad and caption rewritten twice, with a new caption and a new
- * claim check each time; and every one of these tried three times.
+ * claim check each time; and every one of these tried three times. A search is never tried again.
  */
 export function mostCalls(stages: Stage[]): number {
   const ads = stages.reduce((sum, stage) => sum + stage.newAds, 0);
   const rewrites = 4 * ads;
   const newCaptions = 2 * ads;
   const claimChecks = rewrites + 1;
-  return (4 + 2 * stages.length + rewrites + newCaptions + claimChecks) * TRIES;
+  return (4 + RESEARCH_CALLS + 2 * stages.length + rewrites + newCaptions + claimChecks) * TRIES + TOPICS.length;
 }
 
-/** Counts the calls, and refuses to make more than the owner has agreed to. */
+/** Counts the calls, searches included, and refuses to make more than the owner has agreed to. */
 export function countingModel(model: ModelProvider, limit: number) {
   let calls = 0;
+  const count = () => {
+    if (calls >= limit) throw new Error(`Stopped at the limit of ${limit} model calls.`);
+    calls += 1;
+  };
   const counted: ModelProvider = {
     name: model.name,
     generate: async (req) => {
-      if (calls >= limit) throw new Error(`Stopped at the limit of ${limit} model calls.`);
-      calls += 1;
+      count();
       return model.generate(req);
     },
+    ...(model.search && {
+      search: async (req) => {
+        count();
+        return model.search!(req);
+      },
+    }),
   };
   return { model: counted, calls: () => calls };
 }
@@ -71,6 +84,7 @@ function withoutPhoto(model: ModelProvider): ModelProvider {
     name: model.name,
     generate: ({ images, ...req }) =>
       model.generate(images ? { ...req, prompt: req.prompt + NO_PHOTO_NOTE } : req),
+    ...(model.search && { search: (req) => model.search!(req) }),
   };
 }
 
@@ -122,6 +136,12 @@ export async function runSample(
       log(`  request: ${req.label}`);
       return counted.model.generate(req);
     },
+    ...(counted.model.search && {
+      search: (req) => {
+        log(`  request: ${req.label}`);
+        return counted.model.search!(req);
+      },
+    }),
   };
   const store = filePlanStore(join(folder, 'work'));
   const deps: Deps = {
@@ -198,7 +218,8 @@ export async function main(args: string[], deps: MainDeps = {}): Promise<number>
   log(`Samples to run: ${chosen.map(({ name }) => name).join(', ')}`);
   log(`Model: ${await modelName()}`);
   log(`Model calls: ${total(usualCalls)} if nothing needs a rewrite or a retry, and never more than ${total(mostCalls)}.`);
-  log('Real model calls cost money. Results already in evals/out for these samples will be replaced.');
+  log(`Web searches: never more than ${MAX_SEARCHES * chosen.length}.`);
+  log('Real model calls and web searches cost money. Results already in evals/out for these samples will be replaced.');
 
   if (!(deps.isTerminal ?? process.stdin.isTTY)) {
     log('Nothing was sent. Run this in a terminal, so that you can say yes.');

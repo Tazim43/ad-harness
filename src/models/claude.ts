@@ -2,9 +2,10 @@ import Anthropic from '@anthropic-ai/sdk';
 import { loadConfig } from '@anthropic-ai/sdk/core/credentials';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import {
-  BadOutputError, checkMaxSearches, ProviderError,
+  BadOutputError, checkMaxSearches, ProviderError, SearchUnavailableError,
   type ModelProvider, type ModelRequest, type SearchRequest, type SearchResult,
 } from './types.js';
+import { visibleLine } from '../output/text.js';
 
 export type Effort = NonNullable<Anthropic.OutputConfig['effort']>;
 
@@ -84,7 +85,7 @@ export class ClaudeModel implements ModelProvider {
   async search(req: SearchRequest): Promise<SearchResult> {
     checkMaxSearches(req);
     const { messages } = this.connect();
-    if (!messages.create) throw new ProviderError('Web search is not available here.');
+    if (!messages.create) throw new SearchUnavailableError('Web search is not available here.');
 
     let reply;
     try {
@@ -104,7 +105,7 @@ export class ClaudeModel implements ModelProvider {
       // A request sent again could run its searches again, and nobody would count them.
       }, { signal: req.signal, maxRetries: 0 });
     } catch (error) {
-      if (searchIsOff(error)) throw new ProviderError(SEARCH_OFF, { cause: error });
+      if (searchIsOff(error)) throw new SearchUnavailableError(SEARCH_OFF, { cause: error });
       throw explain(error);
     }
     return readSearch(reply, req.maxSearches);
@@ -213,7 +214,7 @@ function countSearches(usage: Anthropic.Usage | undefined, requests: number, max
 /** What makes two links the same page, or undefined if the link is not a plain web link. */
 function linkKey(url: string): string | undefined {
   // Invisible and text-direction characters can make a link look like another one.
-  if (/[\s\p{Cc}\p{Cf}]/u.test(url)) return undefined;
+  if (/[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test(url)) return undefined;
   const link = URL.parse(url);
   if (!link || !['http:', 'https:'].includes(link.protocol) || link.username || link.password) return undefined;
   link.hash = '';
@@ -221,7 +222,7 @@ function linkKey(url: string): string | undefined {
 }
 
 function shortTitle(title: string | null | undefined): string {
-  const letters = [...(title ?? '').replace(/\s+/gu, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim()];
+  const letters = [...visibleLine(title ?? '')];
   return letters.length > MAX_TITLE ? `${letters.slice(0, MAX_TITLE - 1).join('')}…` : letters.join('');
 }
 
