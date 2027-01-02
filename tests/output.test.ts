@@ -270,7 +270,7 @@ describe('other shapes of plan', () => {
 test('the winner rule stands under the Scale campaign on the approval screen', () => {
   const out = renderStrategy(stateFor());
   expect(out.indexOf('Choose the cheapest orders.')).toBeGreaterThan(out.indexOf('2. Scale'));
-  expect(out.indexOf('Choose the cheapest orders.')).toBeLessThan(out.indexOf('Campaigns run one'));
+  expect(out.indexOf('Choose the cheapest orders.')).toBeLessThan(out.indexOf(INTERESTS_NOTE));
   expect(out.indexOf('1. Test')).toBeLessThan(out.indexOf('2. Scale'));
   expect(between(out, '1. Test', '2. Scale')).not.toContain('Choose the cheapest');
 });
