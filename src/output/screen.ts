@@ -1,11 +1,15 @@
+import { answerText, sourceMark } from '../answers.js';
+import { stageDates } from '../calendar.js';
+import { dateInWords } from '../dates.js';
 import { getFact } from '../facts.js';
 import type { PlanState } from '../state.js';
 import type { Issue } from '../steps/ads.js';
+import type { Numbers } from '../steps/review.js';
 import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
 import type { StageName } from '../structure.js';
 import {
   adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
-  GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, ORDER_NOTE, ruleLines,
+  GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, orderNote, ruleLines,
   shareLine,
 } from './figures.js';
 import { ownerText } from './issues.js';
@@ -38,6 +42,22 @@ function campaignLines(state: PlanState, { numbers, campaigns, winnerRule }: Str
   });
 }
 
+/** Nothing for a plan from before the calendar. */
+function dateLines({ facts }: PlanState, { stages }: Numbers): string[] {
+  const start = getFact(facts, 'startDate');
+  const posts = getFact(facts, 'postsPerWeek');
+  if (!start || !posts) return [];
+  return [
+    `Ads start: ${answerText(start)}${sourceMark(start)}`,
+    ...stageDates(start.text, stages).map(({ stage, first, last }) =>
+      `${CAMPAIGN_NAMES[stage]}: ${dateInWords(first)} to ${dateInWords(last)}`),
+    `Normal posts: ${posts.text} a week${sourceMark(posts)}`,
+    ...(stages.length > 1 ? ['If the test has too few orders to choose the winners, wait before you start '
+      + 'scale. The later dates then move too.'] : []),
+    'You can change the start date and the number of posts like any other answer.',
+  ];
+}
+
 function strategySections(state: PlanState, strategy: Strategy): string[] {
   const { numbers, campaigns, structureWhy } = strategy;
   const rules = numbers.rules.flatMap((rule) =>
@@ -51,8 +71,9 @@ function strategySections(state: PlanState, strategy: Strategy): string[] {
       ...(structureWhy ? [oneLine(structureWhy)] : []),
       ...campaignLines(state, strategy),
       ...(campaigns.some(({ audience }) => audience.interests.length > 0) ? [INTERESTS_NOTE] : []),
-      ...(campaigns.length > 1 ? [ORDER_NOTE] : []),
+      ...orderNote(state, numbers),
     ]),
+    ...section('DATES', indented(dateLines(state, numbers))),
     ...section('MEASURING RULES', indented(rules.length > 0
       ? [COST_PER_ORDER, GUESSED_SETTINGS, ...rules] : [noRulesReason(numbers)])),
   ];

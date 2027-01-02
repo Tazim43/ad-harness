@@ -1,6 +1,7 @@
 import { commandIn } from '../answers.js';
 import type { Deps } from '../deps.js';
 import { renderStrategy } from '../output.js';
+import { askPlanning, openPlanning } from '../intake.js';
 import type { PlanState } from '../state.js';
 import { changeCost, changeFact, quoteAll, WITHOUT_ADS } from './change-fact.js';
 import { chooseOne } from './choose-one.js';
@@ -40,6 +41,8 @@ export async function askApproval(state: PlanState, deps: Deps): Promise<PlanSta
     const choice = await chooseOne(ui, 'Do you approve this strategy?',
       [APPROVE, CHANGE_STRATEGY, CHANGE_FACT, ...(canChangeCost ? [CHANGE_COST] : [])],
       'I write no ads until you choose. To decide later, press Ctrl-C. Everything is saved.');
+    // The start date can pass while the screen is open. The new one is shown before approval.
+    if (choice === 0 && openPlanning(state, deps).length > 0) return askPlanning(state, deps);
     if (choice === 0) return { ...state, approvedAt: now().toISOString(), step: 'ads' };
     if (choice === 1) {
       const strategyChange = await askWhatToChange(deps);

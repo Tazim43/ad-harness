@@ -17,7 +17,9 @@
     "goal": "orders",
     "location": "Texas",
     "channel": "website",
-    "adLanguage": "english"
+    "adLanguage": "english",
+    "startDate": "tomorrow",
+    "postsPerWeek": "3"
   },
   "details": [
     { "about": "How it adjusts", "text": "The angle can be changed and it folds flat", "ads": true },

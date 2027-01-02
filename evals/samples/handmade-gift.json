@@ -17,7 +17,9 @@
     "goal": "messages",
     "location": "Bristol and nearby towns",
     "channel": "instagram",
-    "adLanguage": "english"
+    "adLanguage": "english",
+    "startDate": "tomorrow",
+    "postsPerWeek": "3"
   },
   "details": [
     { "about": "What it is made of", "text": "Soy wax in a hand glazed ceramic cup", "ads": true },

@@ -17,7 +17,9 @@
     "resalable": "no",
     "location": "সারা বাংলাদেশ",
     "channel": "phone",
-    "adLanguage": "bangla"
+    "adLanguage": "bangla",
+    "startDate": "tomorrow",
+    "postsPerWeek": "3"
   },
   "details": [
     { "about": "তাক", "text": "তিনটি তাক আছে", "ads": true }

@@ -18,7 +18,7 @@ const FactSchema = z.strictObject({
   key: z.string(),
   label: z.string(),
   text: z.string(),
-  source: z.enum(['you', 'calculated', 'estimate', 'photo', 'web']),
+  source: z.enum(['you', 'calculated', 'estimate', 'suggested', 'photo', 'web']),
   value: z.int().optional(),
   private: z.boolean().optional(),
 });

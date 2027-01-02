@@ -1,6 +1,6 @@
-import { commandIn, describeFact, FIELDS } from '../answers.js';
+import { commandIn, describeFact, FIELDS, sourceMark } from '../answers.js';
 import type { Deps } from '../deps.js';
-import { CORE_KEYS, getFact, publicFacts, setFact, type CoreKey, type Fact } from '../facts.js';
+import { CORE_KEYS, getFact, isPlanningKey, publicFacts, setFact, type CoreKey, type Fact } from '../facts.js';
 import { askNewAnswer, askPlannedCost, isShownNumber, PHOTO_LABEL } from '../intake.js';
 import { oneLine } from '../output/text.js';
 import { researchAgain } from '../research.js';
@@ -88,10 +88,10 @@ function withNewAnswer(state: PlanState, fact: Fact): PlanState {
 export async function changeFact(state: PlanState, deps: Deps): Promise<PlanState> {
   // The cost per order has a choice of its own.
   const given = state.facts.filter(({ key, source }) =>
-    key !== 'costCeiling' && (source === 'you' || source === 'estimate'));
+    key !== 'costCeiling' && (source === 'you' || source === 'estimate' || source === 'suggested'));
   const open = openFields(state, deps);
   const choice = await deps.ui.choose('Which answer do you want to change?', [
-    ...given.map((fact) => describeFact(fact) + (fact.source === 'estimate' ? ' (estimate)' : '')),
+    ...given.map((fact) => describeFact(fact) + sourceMark(fact)),
     ...open.map((key) => `${FIELDS[key].label}: not answered${ASSUMED[key] ? `, ${ASSUMED[key]}` : ''}`),
     'None of them',
   ]);
@@ -104,6 +104,8 @@ export async function changeFact(state: PlanState, deps: Deps): Promise<PlanStat
     deps.ui.say('Nothing was changed.');
     return state;
   }
+  // Nothing else in the plan rests on these, so everything else stays.
+  if (isPlanningKey(fact.key)) return { ...state, facts: setFact(state.facts, fact) };
   sayWhatIsLost(state, deps.ui);
   const next = withNewAnswer(state, fact);
   sayIfCostIsNew(state, next, deps.ui);

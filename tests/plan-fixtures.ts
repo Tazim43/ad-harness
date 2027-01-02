@@ -25,6 +25,7 @@ export const FACTS: Fact[] = [
   fact('deliveryPaidBy', 'seller'), fact('returnRate', '15%', 1500),
   fact('returnCost', '$130.00', 13000), fact('resalable', 'yes'), fact('location', 'Springfield'),
   fact('channel', 'whatsapp'), fact('adLanguage', 'english'),
+  fact('startDate', '2027-01-03'), fact('postsPerWeek', '3', 3),
 ];
 /** The facts with some of them replaced or, with undefined, left out. */
 export const factsWith = (changes: Record<string, Partial<Fact> | undefined>): Fact[] =>

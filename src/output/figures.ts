@@ -17,8 +17,6 @@ export const NO_STRATEGY = 'There is no strategy yet, so there are no numbers or
 export const BREAK_EVEN_MEANING = 'Break-even is the most you can spend on ads for one order without '
   + 'losing money, with expected returns already taken off.';
 export const NOT_GUARANTEED = 'Results are not guaranteed. Every forecast here may turn out wrong.';
-export const ORDER_NOTE = 'Campaigns run one after the other. Do not start the next one until you '
-  + 'have judged the one before.';
 
 /** Which cost a forecast of orders rests on. */
 const AT_COST: Record<CostBasis, string> = {
@@ -96,6 +94,24 @@ export function numberLines(state: PlanState, numbers: Numbers): string[] {
 export function budgetLine(state: PlanState, stage: Stage): string {
   const money = moneyFor(state);
   return `${money(stage.dailyBudget)} a day for ${stage.days} days, ${money(stage.budget)} in total`;
+}
+
+const inDays = (days: number) => (days === 1 ? '1 day' : `${days} days`);
+
+/** In which order the campaigns run, as in the calendar. Empty for a single campaign. */
+export function orderNote(state: PlanState, { stages }: Numbers): string[] {
+  const scale = stages.find(({ name }) => name === 'scale');
+  const warm = stages.find(({ name }) => name === 'warm');
+  if (!scale) return [];
+  if (!warm) {
+    return ['Campaigns run one after the other. Do not start the next one until you have judged the one before.'];
+  }
+  const extra = warm.days - scale.days;
+  const when = extra < 0 ? `during the last ${inDays(warm.days)} of scale`
+    : `from the first day of scale${extra > 0 ? `, and for ${inDays(extra)} after it` : ' to its last'}`;
+  return ['Scale follows the test. Do not start scale until you have judged the test. Warm runs '
+    + `${when}. While both run, you pay two daily budgets, together `
+    + `${moneyFor(state)(scale.dailyBudget + warm.dailyBudget)} a day. Your total budget stays the same.`];
 }
 
 export function adCountLine(newAds: number, { winnerSlots }: Stage): string {

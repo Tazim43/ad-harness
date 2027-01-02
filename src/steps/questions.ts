@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import { FIELDS } from '../answers.js';
 import type { Deps } from '../deps.js';
-import { CORE_KEYS, getFact, missingRequired, type CoreKey } from '../facts.js';
+import { CORE_KEYS, getFact, isPlanningKey, missingRequired, type CoreKey } from '../facts.js';
 import { asData, askModel, DATA_RULE } from '../models/ask.js';
 import type { PlanState } from '../state.js';
 
 export const MAX_OPTIONAL_ROUNDS = 4;
 
 const questionSchema = z.object({
-  field: z.enum([...CORE_KEYS, 'extra']),
+  field: z.enum([...CORE_KEYS.filter((key) => !isPlanningKey(key)), 'extra']),
   question: z.string(),
   why: z.string().describe('One short line: what the answer will change'),
   canAppearInAds: z.boolean(),
@@ -54,9 +54,9 @@ export function proposeQuestions(
 ): Promise<{ questions: Question[]; done: boolean }> {
   const { text, structure } = deps.playbooks;
   const missing = missingRequired(state.facts);
-  const optional = CORE_KEYS.filter((key) => !missing.includes(key) && isOpenField(deps, state, key));
+  const optional = CORE_KEYS.filter((key) => !missing.includes(key) && !isPlanningKey(key) && isOpenField(deps, state, key));
   const range = structure.costPerOrderPercentOfPrice;
-  const known = state.facts.map(({ key, label, text: answer, source }) =>
+  const known = state.facts.filter(({ key }) => !isPlanningKey(key)).map(({ key, label, text: answer, source }) =>
     ({ key, about: label, answer, source }));
 
   return askModel(deps.model, {
@@ -98,6 +98,7 @@ Propose the next 1 to 3 questions, the most useful first.
 - Extra and optional questions can appear in ${MAX_OPTIONAL_ROUNDS - state.optionalRounds} more rounds. Use them for what matters most for this product, beside the required ones.
 - Ask about one thing in each question. For a field with options, the options must answer your question.
 - Do not ask again about a known fact or a skipped question, even in other words.
+- Do not ask when the ads should start or how often the shop posts. The tool asks for both at the end.
 - Ask what the owner really offers. Never suggest that a discount, review, guarantee or shortage exists.
 - If resalable, goal or past results are unknown and would change the sums or the structure, ask for them before you finish.
 - "why" is one short, plain line that says what the answer will change.

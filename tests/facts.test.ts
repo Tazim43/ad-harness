@@ -26,7 +26,8 @@ describe('setFact and getFact', () => {
 });
 
 describe('missingRequired', () => {
-  const optional = ['margin', 'resalable', 'goal', 'pastSpend', 'pastOrders', 'costCeiling'];
+  const optional = ['margin', 'resalable', 'goal', 'pastSpend', 'pastOrders', 'costCeiling',
+    'startDate', 'postsPerWeek'];
 
   test('asks for everything required when there are no facts', () => {
     expect(missingRequired([])).toEqual(CORE_KEYS.filter((key) => !optional.includes(key)));

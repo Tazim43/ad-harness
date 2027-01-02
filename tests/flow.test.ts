@@ -239,7 +239,7 @@ describe('changing a fact', () => {
     const { facts, askAgain } = await plan.saved();
     expect(askAgain).toEqual([]);
     expect(facts.filter(({ value }) => value !== undefined).map(({ text }) => text).sort()).toEqual(
-      ['15%', '5', 'CA$1,000.00', 'CA$1,500.00', 'CA$130.00', 'CA$450.00', 'CA$5,000.00', 'CA$80.00']);
+      ['15%', '3', '5', 'CA$1,000.00', 'CA$1,500.00', 'CA$130.00', 'CA$450.00', 'CA$5,000.00', 'CA$80.00']);
   });
 
   test('a new price asks again what is left from each sale, if that is how the cost is known', async () => {

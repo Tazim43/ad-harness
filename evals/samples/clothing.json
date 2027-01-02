@@ -17,7 +17,9 @@
     "goal": "orders",
     "location": "ঢাকা ও চট্টগ্রাম",
     "channel": "messenger",
-    "adLanguage": "bangla"
+    "adLanguage": "bangla",
+    "startDate": "tomorrow",
+    "postsPerWeek": "3"
   },
   "details": [
     { "about": "কাপড়", "text": "সুতি কাপড়, হাতে ব্লক প্রিন্ট", "ads": true },

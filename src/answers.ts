@@ -1,12 +1,14 @@
+import { dateInWords, readDate } from './dates.js';
 import { getFact, type CoreKey, type Fact, type Source } from './facts.js';
 import { findCurrencies, formatMoney, formatPercent, parseMoney, parsePercent, toAsciiDigits } from './money.js';
 import type { Channel, Goal } from './playbooks.js';
 
-export type AnswerResult = { ok: true; fact: Fact } | { ok: false; reason: string };
+/** `note` tells the owner how a typed answer was read. */
+export type AnswerResult = { ok: true; fact: Fact; note?: string } | { ok: false; reason: string };
 
 interface Field {
   label: string;
-  kind: 'text' | 'currency' | 'money' | 'percent' | 'count' | 'choice' | 'photo';
+  kind: 'text' | 'currency' | 'money' | 'percent' | 'count' | 'choice' | 'photo' | 'date' | 'perWeek';
   /** Used when the model has no better wording. */
   question: string;
   why: string;
@@ -139,6 +141,18 @@ export const FIELDS: Record<CoreKey, Field> = {
     why: 'Without past results, I need a starting figure for the plan.',
     hint: 'For one order.',
   },
+  startDate: {
+    label: 'Start date of the ads', kind: 'date',
+    question: 'When should the ads start?',
+    why: 'The calendar counts its days from here.',
+    hint: 'Type a date such as 15/3 or 15 March, with the day first, or "today" or "tomorrow".',
+  },
+  postsPerWeek: {
+    label: 'Normal posts a week', kind: 'perWeek',
+    question: 'How many normal posts, not ads, can you manage each week?',
+    why: 'The calendar spreads them over the days. The captions of your ads are used first.',
+    hint: 'A number from 0 to 7. Type 0 if you want no normal posts.',
+  },
 };
 
 const LONGEST_TEXT = 200;
@@ -154,16 +168,20 @@ export function neededBefore(key: CoreKey): CoreKey[] {
   return FIELDS[key].kind === 'money' ? ['currency'] : [];
 }
 
-/** Reads one typed answer or choice code. The photo is handled by the plan store instead. */
+/**
+ * Reads one typed answer or choice code. The photo is handled by the plan store instead. Only a date
+ * needs `today`, the owner's own date.
+ */
 export function readAnswer(
-  key: CoreKey, typed: string, facts: Fact[], source: Source = 'you',
+  key: CoreKey, typed: string, facts: Fact[], source: Source = 'you', today?: string,
 ): AnswerResult {
   const field = FIELDS[key];
   const refuse = (reason: string): AnswerResult => ({ ok: false, reason });
-  const accept = (text: string, value?: number): AnswerResult => ({
+  const accept = (text: string, value?: number, note?: string): AnswerResult => ({
     ok: true,
     // What the owner expects to pay is never more than an estimate.
     fact: { key, label: field.label, text, source: key === 'costCeiling' ? 'estimate' : source, ...(value !== undefined && { value }) },
+    ...(note !== undefined && { note }),
   });
   const text = typed.trim();
   switch (field.kind) {
@@ -204,6 +222,16 @@ export function readAnswer(
         ? accept(String(count), count)
         : refuse('Please type one whole number, for example 12.');
     }
+    case 'perWeek': {
+      const count = toAsciiDigits(text);
+      return /^[0-7]$/.test(count) ? accept(count, Number(count))
+        : refuse('Please type one whole number from 0 to 7. The plan has at most one normal post a day.');
+    }
+    case 'date': {
+      if (today === undefined) throw new Error('A date cannot be read without the date of today.');
+      const read = readDate(text, today);
+      return read.ok ? accept(read.date, undefined, read.note) : refuse(read.reason);
+    }
     case 'choice':
       return Object.hasOwn(field.choices!, text)
         ? accept(text) : refuse('Please choose one of the options.');
@@ -212,10 +240,15 @@ export function readAnswer(
   }
 }
 
-/** The answer in plain words, also for a choice, which is stored as a code. */
+/** The answer in plain words, also for a choice or a date, which is stored as a code. */
 export function answerText(fact: Fact): string {
-  return (FIELDS as Record<string, Field | undefined>)[fact.key]?.choices?.[fact.text] ?? fact.text;
+  const field = (FIELDS as Record<string, Field | undefined>)[fact.key];
+  return field?.kind === 'date' ? dateInWords(fact.text) : field?.choices?.[fact.text] ?? fact.text;
 }
+
+/** To be shown after an answer that did not come from the owner. */
+export const sourceMark = ({ source }: Fact) =>
+  (source === 'estimate' ? ' (estimate)' : source === 'suggested' ? ' (my suggestion)' : '');
 
 /** One line for the user, with plain words in place of stored codes. */
 export function describeFact(fact: Fact): string {
