@@ -22,6 +22,8 @@ const STEPS: Record<Exclude<Step, 'done'>, DoStep> = {
   review: async (state, deps) => {
     // After a changed fact, this asks for what the change has left open.
     const known = await runIntake(state, deps);
+    // A corrected product or place needs new research first.
+    if (known.step !== state.step) return known;
     const numbers = calculateNumbers(known.facts, deps.playbooks);
     if (numbers === 'need_cost_ceiling') return askCostCeiling(known, deps);
     if (numbers.breakEven <= 0 && !known.acceptedLoss) return askAboutLoss(known, deps, numbers);

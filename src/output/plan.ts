@@ -9,7 +9,7 @@ import {
   shareText, workingLines,
 } from './figures.js';
 import { checkSummary, issueBlock } from './issues.js';
-import { researchGap } from './research.js';
+import { findingsSection, researchGap } from './research.js';
 import { inline } from './text.js';
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n');
@@ -133,6 +133,7 @@ export function renderPlan(state: PlanState): string {
       ? [...numbersSection(state, strategy), ...campaignSections(state, strategy),
         ...measuringSection(state, strategy)]
       : [NO_STRATEGY]),
+    ...(state.research ? findingsSection(state.research) : []),
     '## What was not done',
     list([...(gap ? [inline(gap)] : []), 'Nothing was published.']),
   ].join('\n\n')}\n`;

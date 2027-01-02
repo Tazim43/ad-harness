@@ -47,7 +47,7 @@ function stateWith(stages: Stage[], more: Partial<PlanState> = {}): PlanState {
     facts: FACTS, optionalRounds: 0, intakeDone: true, acceptedLoss: false,
     approvedAt: '2027-01-02T13:00:00.000Z',
     strategy: {
-      numbers: { breakEven: 1, expected: { low: 1, high: 1, source: 'estimate' },
+      numbers: { breakEven: 1, expected: { low: 1, high: 1, source: 'estimate', basis: 'range' },
         expectedOrders: 1, stages, warnings: [], rules: [] },
       campaigns: stages.map(({ name }) => ({
         stage: name, why: 'Why', choice: playbooks.objectives.orders.whatsapp,

@@ -295,7 +295,7 @@ describe('answers that are still open', () => {
     const { deps } = plan.deps([CHANGE_FACT, openAt(1), '1,400', '4', APPROVE], replies());
     const done = await runFlow(plan.state, deps);
     expect(done.strategy!.numbers).toEqual(numbersOf(done.facts));
-    expect(done.strategy!.numbers.expected).toEqual({ low: 35000, high: 35000, source: 'calculated' });
+    expect(done.strategy!.numbers.expected).toEqual({ low: 35000, high: 35000, source: 'calculated', basis: 'past' });
     expect(done.skipped).toEqual([]);
   });
 

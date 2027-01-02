@@ -77,7 +77,7 @@ describe('calculateNumbers', () => {
   test('puts the numbers together in code', () => {
     const numbers = numbersFor(FACTS);
     expect(numbers.breakEven).toBe(38000);
-    expect(numbers.expected).toEqual({ low: 10000, high: 30000, source: 'estimate' });
+    expect(numbers.expected).toEqual({ low: 10000, high: 30000, source: 'estimate', basis: 'range' });
     const plan = planStructure({
       budget: 1800000, expected: numbers.expected, breakEven: 38000, settings: playbooks.structure,
     });
@@ -88,7 +88,7 @@ describe('calculateNumbers', () => {
   test('uses past results before the playbook range', () => {
     const numbers = numbersFor(withFacts(
       fact('pastSpend', '$500.00', 50000), fact('pastOrders', '2', 2)));
-    expect(numbers.expected).toEqual({ low: 25000, high: 25000, source: 'calculated' });
+    expect(numbers.expected).toEqual({ low: 25000, high: 25000, source: 'calculated', basis: 'past' });
   });
 
   test('asks for a ceiling when there is no range', () => {
@@ -231,10 +231,12 @@ describe('writeReview', () => {
   test('words the ceiling of the user as the most one order could cost', async () => {
     const facts = withFacts(
       fact('costCeiling', '$400.00', 40000), fact('budget', '$900.00', 90000));
-    const [loss] = await reviewWith(facts, shares(null));
-    expect(loss).toContain('These ads could lose money');
-    expect(loss).toContain('One order could cost up to $400.00 in ads');
-    expect(loss).not.toMatch(/likely|is estimated/);
+    for (const books of [shares(null), playbooks]) {
+      const [loss] = await reviewWith(facts, books);
+      expect(loss).toContain('These ads could lose money');
+      expect(loss).toContain('One order could cost up to $400.00 in ads (an estimate: the cost per order you chose)');
+      expect(loss).not.toMatch(/likely|is estimated|estimates run/);
+    }
   });
 
   test('calls break-even an estimate when it rests on one', async () => {
@@ -448,6 +450,11 @@ describe('writeStrategy', () => {
       expect(text).not.toContain('20 expected orders');
     });
 
+    test('a cost that the owner chose is called that, and an estimate', async () => {
+      const text = await why(withFacts(fact('costCeiling', '$250.00', 25000)), ['test', 'scale', 'warm']);
+      expect(text).toContain('One order could cost up to $250.00 in ads (an estimate: the cost per order you chose)');
+    });
+
     test('a budget below one order', async () => {
       expect(await why(budget(10000, '$100.00'), ['single'])).toContain('less than one order (an estimate)');
     });
@@ -521,6 +528,17 @@ describe('saved plans', () => {
     expect(structureWhy).not.toBe('');
     await writeFile(join(store.dir(created.id), 'state.json'), JSON.stringify({ ...saved, strategy: older }));
     expect((await store.load(created.id)).strategy).toEqual({ ...older, structureWhy: '' });
+
+    // A plan from before the basis of the cost was saved.
+    for (const [expected, basis] of [
+      [{ low: 1, high: 3, source: 'estimate' }, 'range'],
+      [{ low: 2, high: 2, source: 'calculated' }, 'past'],
+      [{ low: 2, high: 2, source: 'estimate', note: 'This is the most you said you expect to pay for one order.' }, 'ceiling'],
+    ] as const) {
+      await writeFile(join(store.dir(created.id), 'state.json'),
+        JSON.stringify({ ...saved, strategy: { ...strategy, numbers: { ...numbers, expected } } }));
+      expect((await store.load(created.id)).strategy!.numbers.expected).toEqual({ ...expected, basis });
+    }
 
     const bad = (change: object) => PlanStateSchema.safeParse({ ...saved, ...change }).success;
     expect(bad({ review: { ...saved.review, more: 1 } })).toBe(false);

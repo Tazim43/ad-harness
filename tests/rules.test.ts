@@ -12,7 +12,7 @@ const settings: StructureSettings = {
 const measuring: MeasuringSettings = { stopAfterBreakEvens: 3, judgeAfterOrders: 5,
   raiseBelowPercent: 70, raiseAfterOrders: 10, raiseByPercent: 20 };
 const plan = (budget: number, cost = 30000, breakEven = 38000) => planStructure({
-  budget, breakEven, settings, expected: { low: cost, high: cost, source: 'calculated' },
+  budget, breakEven, settings, expected: { low: cost, high: cost, source: 'calculated', basis: 'past' },
 });
 
 test('rules come from break-even', () =>

@@ -11,6 +11,7 @@ import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
 import type { Numbers, Review } from './steps/review.js';
 import type { Strategy } from './steps/strategy.js';
+import type { ExpectedCost } from './structure.js';
 import { TOPICS } from './topics.js';
 
 const FactSchema = z.strictObject({
@@ -32,14 +33,22 @@ export const MAX_AGE = 65;
 
 const StageNameSchema = z.enum(['single', 'test', 'scale', 'warm']);
 
+const ExpectedCostSchema: z.ZodType<ExpectedCost> = z.strictObject({
+  low: z.int(),
+  high: z.int(),
+  source: z.enum(['calculated', 'estimate']),
+  basis: z.enum(['past', 'range', 'ceiling']).optional(),
+  note: z.string().optional(),
+}).transform(({ basis, ...cost }) => ({
+  ...cost,
+  // Plans from before this field tell a cost that the owner gave only by its note.
+  basis: basis ?? (cost.source === 'calculated' ? 'past'
+    : cost.note?.includes('the most you said you expect to pay') ? 'ceiling' : 'range'),
+}));
+
 const NumbersSchema: z.ZodType<Numbers> = z.strictObject({
   breakEven: z.int(),
-  expected: z.strictObject({
-    low: z.int(),
-    high: z.int(),
-    source: z.enum(['calculated', 'estimate']),
-    note: z.string().optional(),
-  }),
+  expected: ExpectedCostSchema,
   expectedOrders: z.int(),
   stages: z.array(z.strictObject({
     name: StageNameSchema,

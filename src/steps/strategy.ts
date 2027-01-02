@@ -7,8 +7,10 @@ import { formatMoney } from '../money.js';
 import type { Channel, Goal, ObjectiveChoice, Playbooks } from '../playbooks.js';
 import { MAX_AGE, MIN_AGE, type PlanState } from '../state.js';
 import type { StageName } from '../structure.js';
-import { buyersBlock, publicFactsBlock, STAGE_PURPOSE, text } from './prompt-parts.js';
-import { aboutOrders, currencyOf, plannerSystem, type Numbers } from './review.js';
+import {
+  buyersBlock, findingsBlock, PEOPLE_ONLY, publicFactsBlock, STAGE_PURPOSE, text, textWithoutWeb, webRule,
+} from './prompt-parts.js';
+import { aboutOrders, costSentence, currencyOf, plannerSystem, type Numbers } from './review.js';
 
 /** To be shown with every list of interests. */
 export const INTERESTS_NOTE = 'Interests are suggestions to search for in Ads Manager. '
@@ -29,14 +31,14 @@ export interface Strategy {
 }
 
 /** The model gets no field for money, days, objective, place or button. */
-function answerSchema(stages: StageName[]) {
+function answerSchema(stages: StageName[], audienceText: typeof text) {
   const campaign = z.object({
     stage: z.enum(stages),
     audience: z.object({
-      description: text.describe('Who the ads are for, without naming a place'),
+      description: audienceText.describe('Who the ads are for, without naming a place'),
       ageMin: z.int().describe(`${MIN_AGE} or more`),
       ageMax: z.int().describe(`${MAX_AGE} or less`),
-      interests: z.array(text).describe('Names to search for in Ads Manager. Empty if none fits'),
+      interests: z.array(audienceText).describe('Names to search for in Ads Manager. Empty if none fits'),
     }),
     why: text.describe('One or two plain lines: why this audience fits this campaign'),
   });
@@ -82,10 +84,7 @@ function winnerRule(goal: Goal, channel: Channel, judgeAfterOrders: number): str
 function structureReason(facts: Fact[], numbers: Numbers, { structure }: Playbooks): string {
   const money = (minor: number) => formatMoney(minor, currencyOf(facts));
   const { expected, expectedOrders, stages } = numbers;
-  const cost = expected.source === 'calculated'
-    ? `Your past ads cost ${money(expected.high)} for each order`
-    : `One order could cost up to ${money(expected.high)} in ads (an estimate)`;
-  const start = `${cost}, so your budget of ${money(getFact(facts, 'budget')!.value!)} covers `
+  const start = `${costSentence(expected, money)}, so your budget of ${money(getFact(facts, 'budget')!.value!)} covers `
     + `${aboutOrders(expectedOrders)} (an estimate).`;
   /** Why the plan does not have more campaigns. */
   const notMore = (from: number) => (expectedOrders < from
@@ -133,10 +132,10 @@ Audience:
 - Ages from ${MIN_AGE} to ${MAX_AGE}. Keep it broad unless the product clearly calls for less.
 - The tool sets the place from the owner's answer. Do not name a place.
 - Never target by personal attributes that the Meta policy notes name, such as race, religion, health, sexual orientation or money trouble.
-- Interests are only suggestions to search for in Ads Manager, and may not exist there under that exact name. Add few, and only ones about things and activities.${change === undefined ? '' : `\n${CHANGE_RULE}`}`,
+- Interests are only suggestions to search for in Ads Manager, and may not exist there under that exact name. Add few, and only ones about things and activities.${webRule(state) && `\n- ${PEOPLE_ONLY}`}${change === undefined ? '' : `\n${CHANGE_RULE}`}`,
     prompt: `${publicFactsBlock(facts)}
 
-${buyersBlock(state)}
+${buyersBlock(state)}${findingsBlock(state)}
 
 What the owner wants first of all: ${FIELDS.goal.choices![goal]}
 Where people order: ${FIELDS.channel.choices![channel]}
@@ -150,7 +149,7 @@ The tool chose these for every campaign:
 - Button: ${choice.callToActions.join(' or ')}${revision}
 
 Write one entry for each campaign, in this order: ${stages.join(', ')}.`,
-    schema: answerSchema(stages),
+    schema: answerSchema(stages, textWithoutWeb(state)),
   });
   return {
     numbers,

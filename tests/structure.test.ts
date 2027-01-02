@@ -9,7 +9,7 @@ const structureSettings: StructureSettings = {
   costPerOrderPercentOfPrice: { low: 10, high: 30 }, assumedReturnRatePercent: 15,
 };
 const range = structureSettings.costPerOrderPercentOfPrice;
-const at = (cost: number): ExpectedCost => ({ low: cost, high: cost, source: 'calculated' });
+const at = (cost: number): ExpectedCost => ({ low: cost, high: cost, source: 'calculated', basis: 'past' });
 const base = { budget: 600000, expected: at(30000), breakEven: 38000, settings: structureSettings };
 const plan = (budget: number, cost = 30000, breakEven = 38000) =>
   planStructure({ ...base, budget, expected: at(cost), breakEven });
@@ -60,7 +60,7 @@ describe('planStructure', () => {
     expect(plan(599999).expectedOrders).toBe(19);
   });
   test('plans with the high end of a range', () => {
-    const expected: ExpectedCost = { low: 10000, high: 30000, source: 'estimate' };
+    const expected: ExpectedCost = { low: 10000, high: 30000, source: 'estimate', basis: 'range' };
     const result = planStructure({ ...base, expected });
     expect(result.expectedOrders).toBe(20);
     expect(result.stages).toHaveLength(2);
@@ -98,7 +98,7 @@ describe('planStructure', () => {
 describe('expectedCost', () => {
   test('uses past results first', () =>
     expect(expectedCost({ price: 100000, pastSpend: 50000, pastOrders: 2, range }))
-      .toEqual({ low: 25000, high: 25000, source: 'calculated' }));
+      .toEqual({ low: 25000, high: 25000, source: 'calculated', basis: 'past' }));
   test('rounds costs up', () => {
     expect(expectedCost({ price: 100000, pastSpend: 100, pastOrders: 3, range })?.high).toBe(34);
     expect(expectedCost({ price: 101, range })).toMatchObject({ low: 11, high: 31 });
@@ -110,17 +110,20 @@ describe('expectedCost', () => {
   });
   test('orders without spend are not past results', () =>
     expect(expectedCost({ price: 100000, pastSpend: 0, pastOrders: 4, range }))
-      .toEqual({ low: 10000, high: 30000, source: 'estimate' }));
+      .toEqual({ low: 10000, high: 30000, source: 'estimate', basis: 'range' }));
   test('asks when there is no range', () =>
     expect(expectedCost({ price: 100000, range: null })).toBeNull());
   test('uses the ceiling of the user when there is no range', () =>
     expect(expectedCost({ price: 100000, ceiling: 20000, range: null }))
-      .toMatchObject({ low: 20000, high: 20000, source: 'estimate' }));
+      .toMatchObject({ low: 20000, high: 20000, source: 'estimate', basis: 'ceiling' }));
   test('keeps the note when the ceiling replaces results with no orders', () =>
     expect(expectedCost({ price: 100000, pastSpend: 50000, pastOrders: 0, ceiling: 20000, range: null })
       ?.note).toMatch(/no orders/i));
-  test('prefers the range to a ceiling', () =>
-    expect(expectedCost({ price: 100000, ceiling: 20000, range })?.high).toBe(30000));
+  test('prefers the ceiling to the range, and past results to both', () => {
+    expect(expectedCost({ price: 100000, ceiling: 20000, range })).toMatchObject({ high: 20000, basis: 'ceiling' });
+    expect(expectedCost({ price: 100000, pastSpend: 50000, pastOrders: 2, ceiling: 20000, range }))
+      .toMatchObject({ high: 25000, basis: 'past' });
+  });
   test('asks again for a ceiling of zero', () =>
     expect(expectedCost({ price: 100000, ceiling: 0, range: null })).toBeNull());
 });

@@ -34,15 +34,17 @@ function describeField(key: CoreKey): string {
 }
 
 /** True while the field is unknown, was not skipped, and would add something. */
-export function isOpenField(deps: Deps, { facts, skipped }: PlanState, key: CoreKey): boolean {
+export function isOpenField(deps: Deps, { facts, skipped, askAgain }: PlanState, key: CoreKey): boolean {
   if (getFact(facts, key) || skipped?.includes(key)) return false;
   // Either one gives the other.
   if (key === 'margin') return !getFact(facts, 'productCost');
   if (key === 'productCost') return !getFact(facts, 'margin');
   // Without spending, there were no ads to bring orders.
   if (key === 'pastOrders') return getFact(facts, 'pastSpend')?.value !== 0;
-  // Only needed when neither past results nor the playbook give a cost per order.
-  return key !== 'costCeiling' || (deps.playbooks.structure.costPerOrderPercentOfPrice === null
+  // Only needed when neither past results nor the playbook give a cost per order, or when the owner
+  // had chosen one in another currency.
+  return key !== 'costCeiling' || ((deps.playbooks.structure.costPerOrderPercentOfPrice === null
+    || askAgain?.includes(key) === true)
     && !(getFact(facts, 'pastSpend')?.value && getFact(facts, 'pastOrders')?.value));
 }
 

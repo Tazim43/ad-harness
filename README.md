@@ -72,6 +72,7 @@ Do you approve this strategy?
   1. Yes, write the ads
   2. Change who the ads are for
   3. Change one of my answers, such as the price or the budget
+  4. Use a different cost per order
 ```
 
 When it has finished, it says `Your plan is ready:` and where the file is.

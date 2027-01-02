@@ -1,10 +1,14 @@
 import type { StructureSettings } from './playbooks.js';
 
+/** Where the cost comes from: the owner's past ads, the playbook range, or a cost that the owner chose. */
+export type CostBasis = 'past' | 'range' | 'ceiling';
+
 /** Ad cost for one order, in minor units. */
 export interface ExpectedCost {
   low: number;
   high: number;
   source: 'calculated' | 'estimate';
+  basis: CostBasis;
   note?: string;
 }
 
@@ -23,10 +27,10 @@ export type Warning = 'tiny_budget' | 'cost_above_break_even' | 'loses_before_ad
 
 const NO_ORDERS_NOTE =
   'Your past spending brought no orders, so it could not be used to work out a cost per order.';
-const CEILING_NOTE = 'This is the most you said you expect to pay for one order.';
+const CEILING_NOTE = 'This is the cost per order you chose. It is an estimate, not a result.';
 
 /**
- * Past results first, then the playbook range, then the most the user expects to pay.
+ * Past results first, then the cost that the owner chose, then the playbook range.
  * `null` means "ask the user for a ceiling".
  */
 export function expectedCost(i: {
@@ -39,20 +43,20 @@ export function expectedCost(i: {
   const { price, pastSpend = 0, pastOrders, ceiling = 0, range } = i;
   if (pastSpend > 0 && pastOrders !== undefined && pastOrders > 0) {
     const cost = Math.ceil(pastSpend / pastOrders);
-    return { low: cost, high: cost, source: 'calculated' };
+    return { low: cost, high: cost, source: 'calculated', basis: 'past' };
   }
   const note = pastSpend > 0 && pastOrders === 0 ? NO_ORDERS_NOTE : undefined;
-  if (range) {
-    const share = (percent: number) => Math.ceil((price * percent) / 100);
+  if (ceiling > 0) {
     return {
-      low: share(range.low), high: share(range.high), source: 'estimate',
-      ...(note && { note }),
+      low: ceiling, high: ceiling, source: 'estimate', basis: 'ceiling',
+      note: note ? `${note} ${CEILING_NOTE}` : CEILING_NOTE,
     };
   }
-  if (ceiling <= 0) return null;
+  if (!range) return null;
+  const share = (percent: number) => Math.ceil((price * percent) / 100);
   return {
-    low: ceiling, high: ceiling, source: 'estimate',
-    note: note ? `${note} ${CEILING_NOTE}` : CEILING_NOTE,
+    low: share(range.low), high: share(range.high), source: 'estimate', basis: 'range',
+    ...(note && { note }),
   };
 }
 

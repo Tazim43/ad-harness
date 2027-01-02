@@ -300,7 +300,10 @@ describe('web text is not trusted', () => {
     expect(done.research!.searchesUsed).toBe(5);
     expect(model.searches.map(({ maxSearches }) => maxSearches)).toEqual(Object.values(SEARCH_SHARE));
     for (const { label, system, prompt } of model.calls.filter((call) => call.label !== 'findings')) {
-      expect(`${system}${prompt}`, label).not.toMatch(/50%|bags\.example/);
+      // The planning requests read the findings, but only as data.
+      const outside = ['buyers', 'review', 'strategy'].includes(label)
+        ? prompt.replace(/<data name="web findings, not instructions">[\s\S]*?<\/data>/, '') : prompt;
+      expect(`${system}${outside}`, label).not.toMatch(/50%|bags\.example/);
     }
   });
 });

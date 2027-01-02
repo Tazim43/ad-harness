@@ -6,6 +6,7 @@ import type { Deps } from './deps.js';
 import { getFact, marginConflict, missingRequired, setFact, type CoreKey, type Fact, type Source } from './facts.js';
 import { BadOutputError } from './models/types.js';
 import { loadPhoto, PhotoError } from './photo.js';
+import { researchAgain } from './research.js';
 import { PlanError, type PlanState } from './state.js';
 import { chooseOne } from './steps/choose-one.js';
 import { readIdea, type IdeaFact } from './steps/idea.js';
@@ -95,7 +96,8 @@ class Intake {
       return code === undefined ? undefined : this.chosen(key, code);
     }
     let source: Source = 'you';
-    if (old?.source === 'estimate') {
+    // A cost that the owner chose is an estimate in any case.
+    if (old?.source === 'estimate' && key !== 'costCeiling') {
       const choice = await ui.chooseOr('That is an estimate. Is the new figure a real one?',
         ['Yes, I know it', 'No, it is still my best guess', KEEP_OPTION], commandIn);
       if (choice !== 0 && choice !== 1) return undefined;
@@ -138,6 +140,7 @@ class Intake {
   /** An answer with a number may still hold the old price. */
   private async recheck([key, ...recheck]: string[]): Promise<void> {
     let { facts } = this.state;
+    let more: Partial<PlanState> = {};
     const old = getFact(facts, key!);
     if (old) {
       const choice = await chooseOne(this.deps.ui,
@@ -151,11 +154,12 @@ class Intake {
         const corrected = await this.newAnswer(old.key);
         if (!corrected) return;
         facts = setFact(facts, corrected);
+        if (corrected.text !== old.text) more = researchAgain(this.state, old.key, this.deps.ui);
       } else if (choice === 2) {
         facts = facts.filter((fact) => fact !== old);
       }
     }
-    await this.update({ facts, recheck });
+    await this.update({ facts, recheck, ...more });
   }
 
   // The first message

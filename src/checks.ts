@@ -65,9 +65,9 @@ const NUMBER_APART = numberFinder(DIGITS);
 // Groups of three, or groups of two that end in three (1,20,000). Other commas make a list.
 const GROUPED = /^(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3})(?:\.\d+)?$/;
 // With spaces around it, a dash may join two different things: "1000 taka - 10% off".
-const RANGE = /^(?:[\p{Pd}~]|\s+(?:to|থেকে)\s+)$/iu;
+export const RANGE = /^(?:[\p{Pd}~]|\s+(?:to|থেকে)\s+)$/iu;
 
-interface FoundNumber {
+export interface FoundNumber {
   /** The same for every way to write the same number. A percentage ends in %. */
   key: string;
   start: number;
@@ -84,10 +84,10 @@ function plainNumber(written: string, zeros: number): string {
 }
 
 /** Full-width signs and digits in emoji boxes become ordinary ones. */
-const readable = (text: string) => visible(text).normalize('NFKC').replace(/[\uFE0F\u20E3]/gu, '');
+export const readable = (text: string) => visible(text).normalize('NFKC').replace(/[\uFE0F\u20E3]/gu, '');
 
 /** The numbers in a text from `readable`. */
-function numbersIn(text: string, finder = NUMBER): FoundNumber[] {
+export function numbersIn(text: string, finder = NUMBER): FoundNumber[] {
   const found = [...text.matchAll(finder)].map((match) => {
     const { number, percent, count } = match.groups!;
     const zeros = count && COUNT_WORDS.find(([words]) => new RegExp(`^(?:${words})$`, 'iu').test(count))![1];
@@ -121,7 +121,7 @@ function numbersIn(text: string, finder = NUMBER): FoundNumber[] {
 }
 
 /** Every number that the owner gave for the ads. A label is the tool's wording, not an answer. */
-function allowedNumbers(facts: Fact[]): Set<string> {
+export function allowedNumbers(facts: Fact[]): Set<string> {
   const currency = getFact(facts, 'currency')?.text;
   const texts = publicFacts(facts).flatMap(({ key, text, value }) => {
     const isMoney = (FIELDS as Partial<typeof FIELDS>)[key as CoreKey]?.kind === 'money';
