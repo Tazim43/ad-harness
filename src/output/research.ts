@@ -44,6 +44,14 @@ export function researchResult(research: Research): string {
 // The findings. The words come from web pages, so each goes on one line without hidden characters.
 
 const MOST_ON_SCREEN = 2;
+const LONGEST_TITLE = 70;
+const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function shortened(title: string): string {
+  const all = [...letters.segment(title)].map(({ segment }) => segment);
+  return all.length <= LONGEST_TITLE ? title : `${all.slice(0, LONGEST_TITLE - 1).join('').trim()}…`;
+}
+
 const MAY_BE_WRONG = 'These points come from web pages and may be wrong. They changed no figure in '
   + 'this plan. Do not use them as claims in your ads.';
 
@@ -62,7 +70,7 @@ function screenLines(found: Finding[]): string[] {
     ...found.slice(0, MOST_ON_SCREEN).flatMap((finding) => [
       `- ${visibleLine(finding.summary)}`,
       ...eventLine(finding).map((line) => `  ${line}`),
-      `  ${visibleLine(finding.title) || 'Page without a title'}, read on ${finding.readOn}`,
+      `  ${shortened(visibleLine(finding.title)) || 'Page without a title'}, read on ${finding.readOn}`,
       `  ${visibleLine(finding.url)}`,
     ]),
     ...(more > 0 ? [`There ${more === 1 ? 'is' : 'are'} ${more} more. The plan file will list all of them.`] : []),

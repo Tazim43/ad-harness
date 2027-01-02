@@ -120,6 +120,13 @@ export function numbersIn(text: string, finder = NUMBER): FoundNumber[] {
   return numbers;
 }
 
+/** Every number that the texts may mean. */
+export function numberKeys(texts: string[]): Set<string> {
+  // "iPhone 15 256 GB" holds 15 and 256, and "1 000 sold" holds 1000. Nobody can tell them apart.
+  return new Set(texts.map(readable).flatMap((text) =>
+    [...numbersIn(text), ...numbersIn(text, NUMBER_APART)]).map(({ key }) => key));
+}
+
 /** Every number that the owner gave for the ads. A label is the tool's wording, not an answer. */
 export function allowedNumbers(facts: Fact[]): Set<string> {
   const currency = getFact(facts, 'currency')?.text;
@@ -127,9 +134,7 @@ export function allowedNumbers(facts: Fact[]): Set<string> {
     const isMoney = (FIELDS as Partial<typeof FIELDS>)[key as CoreKey]?.kind === 'money';
     return isMoney && value !== undefined && currency ? [text, formatMoney(value, currency)] : [text];
   });
-  // "iPhone 15 256 GB" holds 15 and 256, and "1 000 sold" holds 1000. Nobody can tell them apart.
-  return new Set(texts.map(readable).flatMap((text) =>
-    [...numbersIn(text), ...numbersIn(text, NUMBER_APART)]).map(({ key }) => key));
+  return numberKeys(texts);
 }
 
 /** The numbers, as written, that no fact for ads gives. */

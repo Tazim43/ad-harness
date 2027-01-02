@@ -113,6 +113,28 @@ describe('a number from the web', () => {
     expect(webNumbers(text, found, FACTS)).toEqual(wrong);
   });
 
+  const ages = [finding('worries', 'Of 30 buyers, 45 or 36 or 42 or 40 or 5 ask')];
+  test.each(['women over 30', 'people under 30 with children', 'mothers between 30 and 45', 'men in their 30s',
+    'people in their 30s and 40s', '30+ women', 'aged 30+', '30 years and older', 'anyone 30 and over',
+    '৩০ বছরের বেশি বয়সী', 'aged 30 to 45', 'Women 30 to 45, who travel'])('"%s" is about ages', (text) => {
+    expect(webNumbers(text, ages, FACTS)).toEqual([]);
+  });
+
+  test.each([
+    ['over 30 days', 1], ['under 30 taka', 1], ['over 30 dollars', 1], ['over $30', 1], ['30+ colours', 1],
+    ['between 30 and 45 dollars', 2], ['between 30 and 45 percent', 1], ['between 30 and 45 cm', 2],
+    ['30 to 45 days', 2], ['30-45 pieces', 2], ['30 to 45 colours', 2], ['size 36 to 42', 2], ['sizes 36-42', 2],
+    ['সাইজ ৩৬ থেকে ৪২', 2], ['৩০ থেকে ৪৫ দিন', 2], ['৩০-৪৫টি রঙ', 2], ['over 5', 1], ['they sell for under 30', 1],
+  ])('"%s" is not about ages', (text, count) => {
+    expect(webNumbers(text, ages, FACTS)).toHaveLength(count);
+  });
+
+  test('that the owner named is allowed', () => {
+    const price = [finding('competitors', 'Bags cost $1,500')];
+    expect(webNumbers('They spend $1,500', price, FACTS)).toEqual(['1,500']);
+    expect(webNumbers('They spend $1,500', price, FACTS, ['aim at people who spend 1500'])).toEqual([]);
+  });
+
   test('the date of an event counts too', () => {
     const fair = [finding('events', 'A fair is held', { eventDate: '2027-02-14' })];
     expect(webNumbers('Will it come before 14 February 2027? I need 2', fair, FACTS)).toEqual(['14', '2027']);
@@ -141,6 +163,56 @@ describe('a number from the web', () => {
     const saved = await plan.saved();
     expect(saved.review!.buyers).toEqual(good.buyers);
     expect(saved.strategy!.campaigns[0]!.audience.description).toBe('Parents, 25 to 45');
+  });
+});
+
+describe('when the guard refuses three answers', () => {
+  const web = { ...BUYERS, buyers: [{ who: 'Bargain hunters', why: 'They want 50% off' }] };
+  const audience = (description: string) => ({ campaigns: [{ ...strategyReply().campaigns[0]!,
+    audience: { ...strategyReply().campaigns[0]!.audience, description } }] });
+
+  test('buyers and strategy are asked once more without findings, and without the guard', async () => {
+    const plan = await planAt({ research: WEB });
+    const { deps, model, labels } = plan.deps([], { ...replies(), buyers: [web, web, web, web],
+      strategy: Array(4).fill(audience('People who saw 50% off')) });
+    await expect(runFlow(plan.state, deps)).rejects.toThrow(StoppedError);
+    expect(labels()).toEqual([...Array(4).fill('buyers'), 'review', ...Array(4).fill('strategy')]);
+    for (const index of [3, 8]) {
+      const { system, prompt } = model.calls[index]!;
+      expect(system + prompt).not.toMatch(/web findings|web page|Best seller|could not be used/);
+    }
+    const saved = await plan.saved();
+    expect(saved).toMatchObject({ step: 'approval', research: WEB, review: { buyers: web.buyers } });
+  });
+
+  test.each([['bad', { buyers: [] }], ['refused', new BadOutputError('no')]])(
+    'a %s fourth answer stops the plan', async (_, last) => {
+      const plan = await planAt({ research: WEB });
+      const { deps, labels } = plan.deps([], { ...replies(), buyers: [web, web, web, last] });
+      await expect(runFlow(plan.state, deps)).rejects.toThrow(BadOutputError);
+      expect(labels()).toHaveLength(4);
+      expect(await plan.saved()).toMatchObject({ step: 'review', research: WEB });
+    });
+
+  test('other bad answers lead to no further request', async () => {
+    // The last one has both problems.
+    for (const other of [{ buyers: [] }, { buyers: web.buyers }, new BadOutputError('no')]) {
+      const plan = await planAt({ research: WEB });
+      const { deps, labels } = plan.deps([], { ...replies(), buyers: [web, other, web, BUYERS] });
+      await expect(runFlow(plan.state, deps)).rejects.toThrow(BadOutputError);
+      expect(labels()).toHaveLength(3);
+    }
+  });
+
+  test('a number in the change that the owner asked for is allowed, also later', async () => {
+    const plan = await planAt({ ...ready(), research: research([finding('competitors', 'Others sell it for $1,500')]) });
+    const spend = 'People who spend $1,500 on a bag';
+    const { deps, labels } = plan.deps(
+      [CHANGE_STRATEGY, 'aim at people who spend $1,500 on a bag', CHANGE_STRATEGY, 'only adults'],
+      { strategy: [audience(spend), audience(spend)] });
+    await expect(runFlow(plan.state, deps)).rejects.toThrow(StoppedError);
+    expect(labels()).toEqual(['strategy', 'strategy']);
+    expect((await plan.saved()).strategy!.campaigns[0]!.audience.description).toBe(spend);
   });
 });
 
@@ -224,7 +296,64 @@ describe('a different cost per order', () => {
     const { deps, ui } = plan.deps([CHANGE_COST, 'skip']);
     const books = { ...playbooks, structure: { ...playbooks.structure, costPerOrderPercentOfPrice: null } };
     await expect(runFlow(plan.state, { ...deps, playbooks: books })).rejects.toThrow(StoppedError);
-    expect(ui.asked[1]).toContain('most you expect to pay');
+    expect(ui.asked[1]).toContain('What cost per order should the plan use?');
+    expect(ui.asked[1]).not.toContain('most you expect');
+  });
+
+  describe('that an older plan saved but did not use', () => {
+    /** The figures rest on the range, although there is a cost of the owner. */
+    const unused = () => ({ ...ready(), facts: [...FACTS, chosen(20000, '$200.00')] });
+    const TWO = { campaigns: ['test', 'scale'].map((stage) => ({ ...strategyReply().campaigns[0]!, stage })) };
+
+    test('is not called the cost in use, and the same amount is a change', async () => {
+      const plan = await planAt(unused());
+      const { deps, ui } = plan.deps([CHANGE_COST, 0, '200'], { review: [REVIEW], strategy: [TWO] });
+      await expect(runFlow(plan.state, deps)).rejects.toThrow(StoppedError);
+      expect(ui.asked.join('\n')).not.toContain('The plan uses the cost per order you chose');
+      expect(ui.asked[1]).toMatch(/\$200\.00.*do not use it/);
+      expect((await plan.saved()).strategy!.numbers.expected).toMatchObject({ high: 20000, basis: 'ceiling' });
+    });
+
+    test('can be forgotten, which keeps the strategy', async () => {
+      const plan = await planAt(unused());
+      const { deps, labels } = plan.deps([CHANGE_COST, 1]);
+      await expect(runFlow(plan.state, deps)).rejects.toThrow(StoppedError);
+      expect(labels()).toEqual([]);
+      const saved = await plan.saved();
+      expect(getFact(saved.facts, 'costCeiling')).toBeUndefined();
+      expect(saved.strategy).toEqual(plan.state.strategy);
+    });
+
+    test.each([['location', 'Shelbyville'], ['budget', '6000']])(
+      'is announced when a new %s makes the plan use it', async (key, text) => {
+        const plan = await planAt(unused());
+        const { deps, ui } = plan.deps([CHANGE_FACT, at(key), text],
+          { ...replies(), 'research-question': [], strategy: [TWO] }, {});
+        // No search is left, so nothing is looked up.
+        await expect(runFlow({ ...plan.state, research: { ...WEB, searchesUsed: 8 } }, deps))
+          .rejects.toThrow(StoppedError);
+        expect(ui.said.filter((one) => /will use the cost per order you gave earlier, \$200\.00/.test(one)))
+          .toHaveLength(1);
+        expect((await plan.saved()).strategy!.numbers.expected.basis).toBe('ceiling');
+      });
+
+    test('is not announced when it was in use, or when past results come first', async () => {
+      const inUse = await planAt(ready([...FACTS, chosen(20000, '$200.00')]));
+      const one = inUse.deps([at('budget'), '6000']);
+      await changeFact(inUse.state, one.deps);
+      const past = await planAt({ ...unused(), facts: [...FACTS, PAST[0]!, chosen(20000, '$200.00')] });
+      const two = past.deps([FACTS.length + 2, '4']);
+      const changed = await changeFact(past.state, two.deps);
+      expect(getFact(changed.facts, 'pastOrders')?.value).toBe(4);
+      expect(one.ui.text + two.ui.text).not.toContain('gave earlier');
+    });
+
+    test('a change of the audience keeps the figures', async () => {
+      const plan = await planAt(unused());
+      const { deps } = plan.deps([CHANGE_STRATEGY, 'Aim at students'], { strategy: [strategyReply()] });
+      await expect(runFlow(plan.state, deps)).rejects.toThrow(StoppedError);
+      expect((await plan.saved()).strategy!.numbers).toEqual(plan.state.strategy!.numbers);
+    });
   });
 
   test('is not offered with past results, and the screen says why', async () => {
@@ -305,6 +434,16 @@ describe('what the owner sees', () => {
     expect(screen).toContain('https://a.example/<b>_c_');
   });
 
+  test('a long page title is cut on the screen only, and a link never', async () => {
+    const title = 'ব্যাগ '.repeat(60).trim();
+    const url = `https://a.example/${'long-'.repeat(60)}`;
+    const { screen, plan } = await show([finding('worries', 'Short.', { title, url })]);
+    expect(screen).not.toContain(title);
+    expect(screen).toMatch(/^ +ব্যাগ .{20,200}…, read on 2027-01-02$/m);
+    expect(screen).toContain(url);
+    expect(plan).toContain(title);
+  });
+
   test('nothing is shown without findings', async () => {
     const { screen, plan } = await show([]);
     expect(screen).not.toMatch(/on the web/i);
@@ -367,6 +506,31 @@ describe('a changed answer', () => {
     expect((await plan.saved()).research!.findings.map(({ summary }) => summary)).toEqual(['New point.']);
   });
 
+  test('open questions are finished before any search, also after a stop', async () => {
+    const facts = factsWith({ product: { text: '2 bags for $1000' }, location: { text: 'Springfield 1000' } });
+    const plan = await planAt(ready(facts));
+    const first = plan.deps([CHANGE_FACT, at('price'), '1200', 1, '2 bags for $1200', 0], {}, {});
+    await expect(runFlow(plan.state, first.deps)).rejects.toThrow(StoppedError);
+    expect(first.model.searches).toEqual([]);
+    const saved = await plan.saved();
+    expect(saved).toMatchObject({ step: 'research', recheck: ['location'] });
+
+    const { generate, search } = results('New point.');
+    const second = plan.deps([1, 'Shelbyville'], generate, search);
+    await expect(runFlow(saved, second.deps)).rejects.toThrow(StoppedError);
+    expect(second.model.searches).toHaveLength(3);
+    for (const { prompt } of second.model.searches) expect(prompt).toContain('Shelbyville');
+    expect(`${first.ui.text}${second.ui.text}`.match(/dropped/g)).toHaveLength(1);
+  });
+
+  test('does not speak of dropped findings when there were none', async () => {
+    const plan = await planAt({ ...ready(), research: research([]) });
+    const { deps, ui } = plan.deps([at('product'), 'Canvas bag']);
+    await changeFact(plan.state, deps);
+    expect(ui.text).not.toContain('dropped');
+    expect(ui.text).toMatch(/look again[\s\S]*3 searches/);
+  });
+
   test('other changes keep the findings', async () => {
     const plan = await planAt(ready());
     const run = plan.deps([CHANGE_FACT, at('channel'), 0], replies(), {});
@@ -389,7 +553,7 @@ describe('a changed answer', () => {
 test('a buyers answer that keeps repeating the web stops the plan where it can be resumed', async () => {
   const plan = await planAt({ research: WEB });
   const bad = { ...BUYERS, buyers: [{ who: 'Bargain hunters', why: '50% off' }] };
-  const { deps } = plan.deps([], { ...replies(), buyers: [bad, bad, bad] });
+  const { deps } = plan.deps([], { ...replies(), buyers: [bad, bad, bad, new BadOutputError('no')] });
   await expect(runFlow(plan.state, deps)).rejects.toThrow(BadOutputError);
   expect(await plan.saved()).toMatchObject({ step: 'review', research: WEB });
 });

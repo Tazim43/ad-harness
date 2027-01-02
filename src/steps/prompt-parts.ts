@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { answerText } from '../answers.js';
 import { publicFacts, type Fact } from '../facts.js';
-import { asData, DATA_RULE } from '../models/ask.js';
+import { asData, askModel, ATTEMPTS, DATA_RULE } from '../models/ask.js';
+import { BadOutputError, type ModelProvider, type ModelRequest } from '../models/types.js';
 import type { PlaybookName, Playbooks } from '../playbooks.js';
 import type { PlanState } from '../state.js';
 import type { StageName } from '../structure.js';
@@ -59,13 +60,36 @@ ${asData(WEB_DATA, research.findings.map(({ topic, summary, readOn, eventDate })
     ({ topic, summary, readOn, ...(eventDate !== undefined && { eventDate }) })))}`;
 }
 
-/** Text that may not hold a figure which only a web page gives. */
-export function textWithoutWeb({ research, facts }: PlanState) {
-  const wrong = (value: string) => webNumbers(value, research?.findings ?? [], facts);
-  return text.refine((value) => wrong(value).length === 0, {
-    error: ({ input }) => `Take out ${wrong(String(input)).map((one) => `"${one}"`).join(', ')}. `
-      + 'It comes from a web page and is no fact of this shop. If it is an age, say so, as in "aged 25 to 45".',
+/**
+ * Asks for texts that the ad writer reads. A figure that only a web page gives is a bad answer. When
+ * nothing else is wrong with any answer, the request is repeated once without the findings, and
+ * needs no such check then. `textsOf` gives the texts to check.
+ */
+export async function askWithoutWebNumbers<T>(
+  model: ModelProvider, state: PlanState, requestFor: (state: PlanState) => ModelRequest<T>, textsOf: (answer: T) => string[],
+): Promise<T> {
+  const request = requestFor(state);
+  const { research, strategyRequests = [], strategyChange } = state;
+  const findings = research?.findings ?? [];
+  if (findings.length === 0) return askModel(model, request);
+  const requests = [...strategyRequests, ...(strategyChange ? [strategyChange] : [])];
+  let refused = 0;
+  const schema = request.schema.superRefine((answer, ctx) => {
+    const wrong = new Set(textsOf(answer).flatMap((one) => webNumbers(one, findings, state.facts, requests)));
+    if (wrong.size === 0) return;
+    if (request.schema.safeParse(answer).success) refused += 1;
+    ctx.addIssue({ code: 'custom', message: `Take out ${[...wrong].map((one) => `"${one}"`).join(', ')}. `
+      + 'It comes from a web page and is no fact of this shop. If it is an age, say so, as in "aged 25 to 45".' });
   });
+  try {
+    return await askModel(model, { ...request, schema });
+  } catch (error) {
+    if (!(error instanceof BadOutputError) || refused < ATTEMPTS) throw error;
+    return askModel(model, requestFor({ ...state, research: undefined }), 1).catch((last: unknown) => {
+      // The first message counts the tries.
+      throw last instanceof BadOutputError ? error : last;
+    });
+  }
 }
 
 /** Without the answers to the worries, which can say what the owner should still find out. */

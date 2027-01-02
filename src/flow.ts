@@ -8,16 +8,31 @@ import { runResearch } from './research.js';
 import type { PlanState, Step } from './state.js';
 import { askApproval } from './steps/approval.js';
 import { askAboutLoss } from './steps/loss.js';
-import { calculateNumbers, findBuyers, writeReview } from './steps/review.js';
+import { calculateNumbers, findBuyers, writeReview, type Numbers } from './steps/review.js';
 import { writeStrategy } from './steps/strategy.js';
 
 /** Does one step, or the part of it up to an answer that changes the plan. The loop saves the result. */
 type DoStep = (state: PlanState, deps: Deps) => Promise<PlanState>;
 
+/**
+ * A change of the audience keeps the basis of the cost. Otherwise a cost that an older plan saved but
+ * did not use would change the figures without a word.
+ */
+function numbersForStrategy({ facts, strategy }: PlanState, { playbooks }: Deps): Numbers | 'need_cost_ceiling' {
+  const numbers = calculateNumbers(facts, playbooks);
+  if (strategy?.numbers.expected.basis !== 'range') return numbers;
+  const kept = calculateNumbers(facts.filter(({ key }) => key !== 'costCeiling'), playbooks);
+  return kept === 'need_cost_ceiling' ? numbers : kept;
+}
+
 const STEPS: Record<Exclude<Step, 'done'>, DoStep> = {
   intake: async (state, deps) => ({ ...await runIntake(state, deps), step: 'research' }),
 
-  research: async (state, deps) => ({ ...await runResearch(state, deps), step: 'review' }),
+  research: async (state, deps) => {
+    // No search is spent on a product or place that the owner may still correct.
+    const known = state.recheck?.length ? await runIntake(state, deps) : state;
+    return { ...await runResearch(known, deps), step: 'review' };
+  },
 
   review: async (state, deps) => {
     // After a changed fact, this asks for what the change has left open.
@@ -34,7 +49,7 @@ const STEPS: Record<Exclude<Step, 'done'>, DoStep> = {
   },
 
   strategy: async (state, deps) => {
-    const numbers = calculateNumbers(state.facts, deps.playbooks);
+    const numbers = numbersForStrategy(state, deps);
     // Only after the playbooks were edited between two sessions.
     if (numbers === 'need_cost_ceiling' || (numbers.breakEven <= 0 && !state.acceptedLoss)) {
       return { ...state, step: 'review' };

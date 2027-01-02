@@ -2,13 +2,13 @@ import { z } from 'zod';
 import { FIELDS } from '../answers.js';
 import type { Deps } from '../deps.js';
 import { getFact, type Fact } from '../facts.js';
-import { asData, askModel } from '../models/ask.js';
+import { asData } from '../models/ask.js';
 import { formatMoney } from '../money.js';
 import type { Channel, Goal, ObjectiveChoice, Playbooks } from '../playbooks.js';
 import { MAX_AGE, MIN_AGE, type PlanState } from '../state.js';
 import type { StageName } from '../structure.js';
 import {
-  buyersBlock, findingsBlock, PEOPLE_ONLY, publicFactsBlock, STAGE_PURPOSE, text, textWithoutWeb, webRule,
+  askWithoutWebNumbers, buyersBlock, findingsBlock, PEOPLE_ONLY, publicFactsBlock, STAGE_PURPOSE, text, webRule,
 } from './prompt-parts.js';
 import { aboutOrders, costSentence, currencyOf, plannerSystem, type Numbers } from './review.js';
 
@@ -31,14 +31,14 @@ export interface Strategy {
 }
 
 /** The model gets no field for money, days, objective, place or button. */
-function answerSchema(stages: StageName[], audienceText: typeof text) {
+function answerSchema(stages: StageName[]) {
   const campaign = z.object({
     stage: z.enum(stages),
     audience: z.object({
-      description: audienceText.describe('Who the ads are for, without naming a place'),
+      description: text.describe('Who the ads are for, without naming a place'),
       ageMin: z.int().describe(`${MIN_AGE} or more`),
       ageMax: z.int().describe(`${MAX_AGE} or less`),
-      interests: z.array(audienceText).describe('Names to search for in Ads Manager. Empty if none fits'),
+      interests: z.array(text).describe('Names to search for in Ads Manager. Empty if none fits'),
     }),
     why: text.describe('One or two plain lines: why this audience fits this campaign'),
   });
@@ -107,9 +107,9 @@ function structureReason(facts: Fact[], numbers: Numbers, { structure }: Playboo
 
 /** Audience and reasons for each campaign. The stages and every number stay as given. */
 export async function writeStrategy(
-  deps: Deps, state: PlanState, numbers: Numbers, change?: string,
+  deps: Deps, start: PlanState, numbers: Numbers, change?: string,
 ): Promise<Strategy> {
-  const { facts, strategy: earlier } = state;
+  const { facts, strategy: earlier } = start;
   const goal = (getFact(facts, 'goal')?.text ?? 'orders') as Goal;
   const channel = getFact(facts, 'channel')?.text as Channel;
   const choice = deps.playbooks.objectives[goal]?.[channel];
@@ -123,7 +123,7 @@ ${asData(CHANGE, change)}
 ${asData(EARLIER, earlier?.campaigns.map(({ stage, audience, why }) =>
     ({ stage, audience, why })) ?? [])}`;
 
-  const { campaigns } = await askModel(deps.model, {
+  const { campaigns } = await askWithoutWebNumbers(deps.model, { ...start, strategyChange: change }, (state) => ({
     label: 'strategy',
     system: `${plannerSystem('Say who each campaign is for, and why. The tool explains the budget itself, so do not mention money.',
       state, ['angles', 'objectives', 'meta-policy'], deps.playbooks)}
@@ -149,8 +149,8 @@ The tool chose these for every campaign:
 - Button: ${choice.callToActions.join(' or ')}${revision}
 
 Write one entry for each campaign, in this order: ${stages.join(', ')}.`,
-    schema: answerSchema(stages, textWithoutWeb(state)),
-  });
+    schema: answerSchema(stages),
+  }), (answer) => answer.campaigns.flatMap(({ audience }) => [audience.description, ...audience.interests]));
   return {
     numbers,
     campaigns: campaigns.map(({ stage, audience, why }) => {

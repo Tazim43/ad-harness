@@ -9,8 +9,7 @@ import { measuringRules, type StageRules } from '../rules.js';
 import type { PlanState } from '../state.js';
 import { expectedCost, planStructure, type ExpectedCost, type Stage, type Warning } from '../structure.js';
 import {
-  findingsBlock, ownerLanguage, PEOPLE_ONLY, photoDetailsBlock, publicFactsBlock, text as plainText, textWithoutWeb,
-  webRule,
+  askWithoutWebNumbers, findingsBlock, ownerLanguage, PEOPLE_ONLY, photoDetailsBlock, publicFactsBlock, text, webRule,
 } from './prompt-parts.js';
 
 /** Every figure of the plan. All of it comes from code. */
@@ -197,8 +196,7 @@ Rules:
 ${names.map((name) => `# Playbook: ${name}\n${playbooks.text[name]}`).join('\n\n')}`;
 }
 
-/** The ad writer reads these texts, so a figure from the web is a bad answer. */
-const buyersSchema = (text: typeof plainText) => z.object({
+const buyersSchema = z.object({
   buyers: z.array(z.object({
     who: text.describe('A kind of buyer and their situation'),
     why: text.describe('The reason this buyer would care'),
@@ -215,9 +213,9 @@ const concernsSchema = z.object({
 
 /** Who buys and what stops them. The ads build on this, so the request holds no private fact. */
 export function findBuyers(
-  { model, playbooks }: Deps, state: PlanState,
+  { model, playbooks }: Deps, start: PlanState,
 ): Promise<Pick<Review, 'buyers' | 'objections'>> {
-  return askModel(model, {
+  return askWithoutWebNumbers(model, start, (state) => ({
     label: 'buyers',
     system: plannerSystem('Say who is likely to buy this product, and what may stop them.',
       state, ['angles', 'meta-policy'], playbooks) + (webRule(state) && `\n\n${PEOPLE_ONLY}`),
@@ -225,8 +223,9 @@ export function findBuyers(
       'They may help you picture the product. Do not rely on them:')}${findingsBlock(state)}
 
 Give the likely buyers and what may stop them from ordering.`,
-    schema: buyersSchema(textWithoutWeb(state)),
-  });
+    schema: buyersSchema,
+  }), ({ buyers, objections }) => [...buyers.flatMap(({ who, why }) => [who, why]),
+    ...objections.flatMap(({ objection, answer }) => [objection, answer])]);
 }
 
 /** Who buys, what stops them, and what is weak. Warnings about the numbers come from code. */

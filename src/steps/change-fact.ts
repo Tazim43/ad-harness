@@ -1,7 +1,7 @@
 import { commandIn, describeFact, FIELDS } from '../answers.js';
 import type { Deps } from '../deps.js';
 import { CORE_KEYS, getFact, publicFacts, setFact, type CoreKey, type Fact } from '../facts.js';
-import { askNewAnswer, isShownNumber, PHOTO_LABEL } from '../intake.js';
+import { askNewAnswer, askPlannedCost, isShownNumber, PHOTO_LABEL } from '../intake.js';
 import { oneLine } from '../output/text.js';
 import { researchAgain } from '../research.js';
 import { formatMoney } from '../money.js';
@@ -105,16 +105,37 @@ export async function changeFact(state: PlanState, deps: Deps): Promise<PlanStat
     return state;
   }
   sayWhatIsLost(state, deps.ui);
-  return { ...withNewAnswer(state, fact), ...researchAgain(state, fact.key, deps.ui) };
+  const next = withNewAnswer(state, fact);
+  sayIfCostIsNew(state, next, deps.ui);
+  return { ...next, ...researchAgain(state, fact.key, deps.ui) };
+}
+
+/** A plan saved earlier can hold a cost of the owner that its figures did not use. New ones will. */
+function sayIfCostIsNew({ strategy }: PlanState, { facts }: PlanState, ui: Ui): void {
+  const cost = getFact(facts, 'costCeiling');
+  const spent = getFact(facts, 'pastSpend')?.value;
+  const orders = getFact(facts, 'pastOrders')?.value;
+  if (!cost || strategy?.numbers.expected.basis !== 'range' || (spent && orders)) return;
+  // The orders may still be asked for.
+  const unless = spent && orders === undefined ? ', unless your past ads give one' : '';
+  ui.say(`The new plan will use the cost per order you gave earlier, ${cost.text} (an estimate)${unless}. `
+    + 'You can change or remove it when you see the new strategy.');
 }
 
 /** What the owner chooses for the cost per order. Undefined leaves it as it is. */
 async function askCost(state: PlanState, deps: Deps): Promise<Fact[] | undefined> {
   const old = getFact(state.facts, 'costCeiling');
+  const inUse = state.strategy?.numbers.expected.basis === 'ceiling';
   const without = state.facts.filter((fact) => fact !== old);
   const numbers = calculateNumbers(without, deps.playbooks);
   // Without a range in the settings, the plan cannot do without the owner's amount.
-  if (old && numbers !== 'need_cost_ceiling') {
+  if (old && !inUse && numbers !== 'need_cost_ceiling') {
+    const choice = await deps.ui.chooseOr(
+      `You gave a cost per order earlier, ${old.text}, but the figures of this plan do not use it.`,
+      ['Enter the amount to use', 'Forget that amount, and keep the plan as it is', 'Go back without a change'], commandIn);
+    if (choice === 1) return without;
+    if (choice !== 0) return undefined;
+  } else if (old && numbers !== 'need_cost_ceiling') {
     const money = (minor: number) => formatMoney(minor, currencyOf(state.facts));
     const { low, high } = numbers.expected;
     const choice = await deps.ui.chooseOr(`The plan uses the cost per order you chose, ${old.text} (an estimate).`, [
@@ -124,8 +145,8 @@ async function askCost(state: PlanState, deps: Deps): Promise<Fact[] | undefined
     if (choice === 1) return without;
     if (choice !== 0) return undefined;
   }
-  const fact = await askNewAnswer(state, deps, 'costCeiling');
-  return !fact || fact.value === old?.value ? undefined : setFact(state.facts, fact);
+  const fact = await askPlannedCost(state, deps);
+  return !fact || (inUse && fact.value === old?.value) ? undefined : setFact(state.facts, fact);
 }
 
 /** Lets the owner choose the cost per order, or take it back. The same state if nothing changed. */
@@ -135,6 +156,8 @@ export async function changeCost(state: PlanState, deps: Deps): Promise<PlanStat
     deps.ui.say('Nothing was changed.');
     return state;
   }
+  // The amount that was taken out had no part in the figures.
+  if (!getFact(facts, 'costCeiling') && state.strategy?.numbers.expected.basis === 'range') return { ...state, facts };
   sayWhatIsLost(state, deps.ui);
   const { review } = state;
   return { ...withoutStrategy(state), facts,

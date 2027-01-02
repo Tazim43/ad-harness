@@ -81,10 +81,15 @@ export function researchAgain({ research }: PlanState, key: string, ui: Ui): Par
   const changed = SEARCHED_FOR[key];
   // A plan from before there was research goes on without it.
   if (!research || !changed) return {};
+  const { findings, doneTopics } = research;
+  const drop = findings.length > 0
+    ? `What I found on the web was for your old answer about the ${changed}, so I have dropped it. ` : '';
   const left = Math.max(0, MAX_SEARCHES - research.searchesUsed);
-  ui.say(`What I found on the web was for your old answer about the ${changed}, so I have dropped it. `
-    + (left === 0 ? `All ${MAX_SEARCHES} searches of this plan are used, so nothing new was looked up.`
-      : `I will look again with the ${left === 1 ? '1 search that is' : `${left} searches that are`} left.`));
+  // Nothing to say when another changed answer has just led here.
+  if (drop || doneTopics.length > 0) {
+    ui.say(drop + (left === 0 ? `All ${MAX_SEARCHES} searches of this plan are used, so nothing new was looked up.`
+      : `I will look again on the web with the ${left === 1 ? '1 search that is' : `${left} searches that are`} left.`));
+  }
   return {
     research: { searchesUsed: research.searchesUsed, doneTopics: [], failedTopics: [], findings: [], problems: [] },
     step: 'research',

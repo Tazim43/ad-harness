@@ -39,6 +39,11 @@ export function askNewAnswer(state: PlanState, deps: Deps, key: string): Promise
   return new Intake(state, deps).newAnswer(key);
 }
 
+/** Asks which cost per order the plan should use. Undefined if the user goes back. */
+export function askPlannedCost(state: PlanState, deps: Deps): Promise<Fact | undefined> {
+  return new Intake(state, deps).plannedCost();
+}
+
 /** Asks for the most the user expects to pay for one order. The plan cannot go on without it. */
 export async function askCostCeiling(state: PlanState, deps: Deps): Promise<PlanState> {
   return { ...state, facts: setFact(state.facts, await new Intake(state, deps).costCeiling()) };
@@ -96,14 +101,19 @@ class Intake {
       return code === undefined ? undefined : this.chosen(key, code);
     }
     let source: Source = 'you';
-    // A cost that the owner chose is an estimate in any case.
-    if (old?.source === 'estimate' && key !== 'costCeiling') {
+    if (old?.source === 'estimate') {
       const choice = await ui.chooseOr('That is an estimate. Is the new figure a real one?',
         ['Yes, I know it', 'No, it is still my best guess', KEEP_OPTION], commandIn);
       if (choice !== 0 && choice !== 1) return undefined;
       if (choice === 1) source = 'estimate';
     }
     const answer = await this.typedFact(key, question, source);
+    return typeof answer === 'string' ? undefined : answer;
+  }
+
+  async plannedCost(): Promise<Fact | undefined> {
+    this.deps.ui.say('Type "skip" to go back without a change.');
+    const answer = await this.typedFact('costCeiling', 'What cost per order should the plan use?');
     return typeof answer === 'string' ? undefined : answer;
   }
 
