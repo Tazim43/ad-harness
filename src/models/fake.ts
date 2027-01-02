@@ -7,6 +7,7 @@ type Queues = Map<string, unknown[]>;
 /**
  * A stand-in for tests: gives the queued replies for each label, in order.
  * It can search only when it is given search results, which may be an empty object.
+ * Unless a search result has its own passages, its whole text cites all its sources.
  */
 export class FakeModel implements ModelProvider {
   readonly name = 'fake';
@@ -17,7 +18,7 @@ export class FakeModel implements ModelProvider {
 
   constructor(
     replies: Record<string, unknown[]>,
-    searchResults?: Record<string, (SearchResult | Error)[]>,
+    searchResults?: Record<string, (Partial<SearchResult> | Error)[]>,
   ) {
     this.replies = queues(replies);
     if (searchResults) {
@@ -25,7 +26,7 @@ export class FakeModel implements ModelProvider {
       this.search = async (req) => {
         checkMaxSearches(req);
         this.searches.push(req);
-        return next(results, req.label) as SearchResult;
+        return fillIn(next(results, req.label) as Partial<SearchResult>);
       };
     }
   }
@@ -34,6 +35,18 @@ export class FakeModel implements ModelProvider {
     this.calls.push(req);
     return next(this.replies, req.label);
   }
+}
+
+function fillIn(result: Partial<SearchResult>): SearchResult {
+  const { text = '', sources = [] } = result;
+  return {
+    text,
+    sources,
+    passages: text ? [{ text, urls: sources.map(({ url }) => url) }] : [],
+    searchesUsed: 1,
+    complete: text !== '',
+    ...result,
+  };
 }
 
 function queues(replies: Record<string, unknown[]>): Queues {

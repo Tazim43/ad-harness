@@ -148,69 +148,91 @@ function readSearch(reply: Anthropic.Message, maxSearches: number): SearchResult
 
   let text = '';
   let inText = false;
-  let searches = 0;
+  let requests = 0;
   let failure: string | undefined;
+  const blocks: Anthropic.TextBlock[] = [];
   const sources = new Map<string, SearchResult['sources'][number]>();
   for (const block of reply.content) {
     if (block.type === 'text') {
       // Citations split one sentence over several blocks. Only other blocks separate paragraphs.
       text += inText || !text ? block.text : `\n\n${block.text}`;
       inText = true;
+      if (block.text.trim()) blocks.push(block);
       continue;
     }
     inText = false;
-    if (block.type === 'server_tool_use' && block.name === 'web_search') searches += 1;
+    if (block.type === 'server_tool_use' && block.name === 'web_search') requests += 1;
     if (block.type !== 'web_search_tool_result') continue;
     if (!Array.isArray(block.content)) {
       failure ??= block.content.error_code;
       continue;
     }
     for (const { title, url } of block.content) {
-      const key = webLink(url);
-      if (key && !sources.has(key)) sources.set(key, { title: shortTitle(title) || url, url });
+      const key = linkKey(url);
+      if (key && !sources.has(key)) sources.set(key, { title: shortTitle(title), url });
     }
   }
   text = text.trim();
 
   if (!text) {
     if (cutOff) throw new BadOutputError(`the model stopped early (${stop})`);
-    const something = sources.size > 0 && (failure || stop === 'pause_turn');
-    if (!something && failure) throw new ProviderError(searchAdvice(failure));
-    if (!something) throw new BadOutputError('the answer was empty');
+    if (failure && !sources.size) throw new ProviderError(searchProblem(failure).join(' '));
+    if (!failure && !(stop === 'pause_turn' && sources.size)) throw new BadOutputError('the answer was empty');
   }
   return {
     text,
     sources: [...sources.values()],
-    searchesUsed: countSearches(reply.usage, searches, maxSearches),
-    complete: stop === 'end_turn',
+    passages: blocks.map((block) => ({ text: block.text, urls: citedSources(block, sources) })),
+    searchesUsed: countSearches(reply.usage, requests, maxSearches),
+    complete: stop === 'end_turn' && text !== '',
+    ...(failure && { problem: searchProblem(failure)[0] }),
   };
 }
 
-/** Counting too many is the safe side when the reply does not say. */
-function countSearches(usage: Anthropic.Usage | undefined, seen: number, maxSearches: number): number {
-  const reported = usage?.server_tool_use?.web_search_requests;
-  if (reported !== undefined && Number.isInteger(reported) && reported >= 0) return reported;
-  return usage || seen ? seen : maxSearches;
+/** The links a text block cites, written as they are in the sources. Other links are left out. */
+function citedSources(block: Anthropic.TextBlock, sources: Map<string, { url: string }>): string[] {
+  const urls = new Set<string>();
+  for (const citation of block.citations ?? []) {
+    if (citation.type !== 'web_search_result_location') continue;
+    const source = sources.get(linkKey(citation.url) ?? '');
+    if (source) urls.add(source.url);
+  }
+  return [...urls];
 }
 
-/** The link in its standard form, to find duplicates, or undefined if it is not a web link. */
-function webLink(url: string): string | undefined {
-  if (/[\s\p{Cc}]/u.test(url)) return undefined;
+/**
+ * The reported usage may leave out failed searches, but those count towards the limit too.
+ * Counting too many is the safe side when the reply does not say.
+ */
+function countSearches(usage: Anthropic.Usage | undefined, requests: number, maxSearches: number): number {
+  const reported = usage && (usage.server_tool_use?.web_search_requests ?? 0);
+  if (reported !== undefined && Number.isInteger(reported) && reported >= 0) return Math.max(reported, requests);
+  return requests || maxSearches;
+}
+
+/** What makes two links the same page, or undefined if the link is not a plain web link. */
+function linkKey(url: string): string | undefined {
+  // Invisible and text-direction characters can make a link look like another one.
+  if (/[\s\p{Cc}\p{Cf}]/u.test(url)) return undefined;
   const link = URL.parse(url);
-  return link && ['http:', 'https:'].includes(link.protocol) ? link.href : undefined;
+  if (!link || !['http:', 'https:'].includes(link.protocol) || link.username || link.password) return undefined;
+  link.hash = '';
+  return link.href;
 }
 
-function shortTitle(title: string): string {
-  const letters = [...title.replace(/\s+/gu, ' ').replace(/\p{Cc}/gu, '').trim()];
+function shortTitle(title: string | null | undefined): string {
+  const letters = [...(title ?? '').replace(/\s+/gu, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim()];
   return letters.length > MAX_TITLE ? `${letters.slice(0, MAX_TITLE - 1).join('')}…` : letters.join('');
 }
 
-/** Advice for an error inside a reply, which says nothing else of use. */
-function searchAdvice(code: string): string {
-  if (code === 'too_many_requests') return 'Too many web searches just now. Wait a minute, then try again.';
-  if (code === 'max_uses_exceeded') return 'The web search limit was reached before anything was found.';
-  if (code === 'unavailable') return 'Web search is not working right now. Try again in a few minutes.';
-  return 'The web search could not be done. Please try again.';
+/** What went wrong with a search inside a reply, and what to do about it. */
+function searchProblem(code: string): [problem: string, advice: string] {
+  if (code === 'too_many_requests') {
+    return ['There were too many web searches at once.', 'Wait a minute, then try again.'];
+  }
+  if (code === 'max_uses_exceeded') return ['The web search limit was reached.', 'Nothing was found before that.'];
+  if (code === 'unavailable') return ['Web search was not working.', 'Try again in a few minutes.'];
+  return ['A web search could not be done.', 'Please try again.'];
 }
 
 /** Turns an SDK error into advice, without repeating anything the server sent. */

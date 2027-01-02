@@ -32,9 +32,17 @@ export interface SearchResult {
   text: string;
   /** Only pages that the search itself returned, never links from the text. */
   sources: { title: string; url: string }[];
+  /**
+   * The parts of the text in order, each with the sources it cites, written as in `sources`.
+   * A part that cites nothing has no links.
+   */
+  passages: { text: string; urls: string[] }[];
+  /** Includes failed searches, which count towards the limit too. */
   searchesUsed: number;
-  /** False when the answer was cut short. The rest is never fetched. */
+  /** False when the answer was cut short or has no text. The rest is never fetched. */
   complete: boolean;
+  /** One sentence for the user, when at least one search failed. */
+  problem?: string;
 }
 
 export interface ModelProvider {
