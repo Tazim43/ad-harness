@@ -28,3 +28,8 @@ export function measuringRules(
     raiseByPercent: s.raiseByPercent,
   }));
 }
+
+/** The daily budget after one raise. Rounded down, so that it is never raised too far. */
+export function raisedDailyBudget(dailyBudget: number, percent: number): number {
+  return Math.floor((dailyBudget * (100 + percent)) / 100);
+}

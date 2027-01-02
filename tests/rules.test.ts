@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { MeasuringSettings, StructureSettings } from '../src/playbooks.js';
-import { measuringRules } from '../src/rules.js';
+import { measuringRules, raisedDailyBudget } from '../src/rules.js';
 import { planStructure } from '../src/structure.js';
 
 const settings: StructureSettings = {
@@ -31,4 +31,8 @@ test('stop spend never exceeds the stage budget', () =>
 test('gives no rules without a positive break-even', () => {
   expect(measuringRules(plan(600000, 30000, 0).stages, 0, measuring)).toEqual([]);
   expect(measuringRules(plan(600000).stages, -500, measuring)).toEqual([]);
+});
+
+test('raisedDailyBudget rounds down', () => {
+  expect(raisedDailyBudget(1428, 20)).toBe(1713);
 });

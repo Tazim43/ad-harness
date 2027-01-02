@@ -145,9 +145,17 @@ export function formatPercent(bp: number): string {
   return `${bp / 100}%`;
 }
 
+/** What break-even is worked out from, so that the owner can be shown the working. */
+export function breakEvenParts(o: OfferNumbers): { profit: number; loss: number; keptBp: number } {
+  return {
+    profit: o.price - o.productCost - o.sellerDelivery,
+    loss: o.returnCost + (o.resalable ? 0 : o.productCost),
+    keptBp: 10000 - o.returnRateBp,
+  };
+}
+
 /** The most that can be spent on ads per order without losing money. */
 export function breakEven(o: OfferNumbers): number {
-  const profit = o.price - o.productCost - o.sellerDelivery;
-  const loss = o.returnCost + (o.resalable ? 0 : o.productCost);
-  return Math.floor(((10000 - o.returnRateBp) * profit - o.returnRateBp * loss) / 10000);
+  const { profit, loss, keptBp } = breakEvenParts(o);
+  return Math.floor((keptBp * profit - o.returnRateBp * loss) / 10000);
 }

@@ -1,0 +1,62 @@
+import { getFact } from '../facts.js';
+import type { PlanState } from '../state.js';
+import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
+import {
+  adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
+  GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, ORDER_NOTE, ruleLines,
+} from './figures.js';
+import { oneLine } from './text.js';
+
+// The approval screen is read in a terminal, so it has no Markdown.
+
+const section = (title: string, lines: string[]) =>
+  (lines.length === 0 ? [] : [[title, ...lines].join('\n')]);
+const indented = (lines: string[]) => lines.map((line) => `  ${line}`);
+
+function campaignLines(state: PlanState, { numbers, campaigns }: Strategy): string[] {
+  const place = getFact(state.facts, 'location')?.text;
+  return campaigns.flatMap(({ stage: name, choice, audience, why }, index) => {
+    const stage = numbers.stages.find((one) => one.name === name);
+    const interests = audience.interests.map(oneLine).join(', ');
+    return [
+      `${index + 1}. ${CAMPAIGN_NAMES[name]}`,
+      ...indented([
+        ...(stage ? [`Budget: ${budgetLine(state, stage)}`, `Ads: ${adCountLine(stage)}`] : []),
+        `Objective: ${oneLine(choice.objective)}, in ${oneLine(choice.conversionLocation)}`,
+        `Audience: ${oneLine(audience.description)}, ages ${audience.ageMin} to ${audience.ageMax}`,
+        ...(place ? [`Place: ${oneLine(place)}`] : []),
+        ...(interests ? [`Interests: ${interests}`] : []),
+        `Reason: ${oneLine(why)}`,
+      ]),
+    ];
+  });
+}
+
+function strategySections(state: PlanState, strategy: Strategy): string[] {
+  const { numbers, campaigns, structureWhy, winnerRule } = strategy;
+  const rules = numbers.rules.flatMap((rule) =>
+    [`${CAMPAIGN_NAMES[rule.stage]}:`, ...indented(ruleLines(state, numbers, rule))]);
+  return [
+    ...section('NUMBERS', indented([...numberLines(state, numbers), BREAK_EVEN_MEANING])),
+    ...section('CAMPAIGNS', [
+      ...(structureWhy ? [oneLine(structureWhy)] : []),
+      ...campaignLines(state, strategy),
+      ...(campaigns.some(({ audience }) => audience.interests.length > 0) ? [INTERESTS_NOTE] : []),
+      ...(winnerRule ? [oneLine(winnerRule)] : []),
+      ...(campaigns.length > 1 ? [ORDER_NOTE] : []),
+    ]),
+    ...section('MEASURING RULES', indented(rules.length > 0
+      ? [COST_PER_ORDER, GUESSED_SETTINGS, ...rules] : [noRulesReason(numbers)])),
+  ];
+}
+
+export function renderStrategy(state: PlanState): string {
+  const { review, strategy } = state;
+  const bullets = (texts: string[]) => texts.map((one) => `  - ${oneLine(one)}`);
+  return [
+    ...section('WARNINGS', bullets(review?.warnings ?? [])),
+    ...(strategy ? strategySections(state, strategy) : [NO_STRATEGY]),
+    ...section('POINTS TO THINK ABOUT', bullets(review?.concerns ?? [])),
+    NOT_GUARANTEED,
+  ].join('\n\n');
+}

@@ -1,0 +1,132 @@
+import { getFact } from '../facts.js';
+import type { PlanState } from '../state.js';
+import type { Review } from '../steps/review.js';
+import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
+import { adBlocks } from './ads.js';
+import {
+  adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
+  GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, ORDER_NOTE, ruleLines,
+  workingLines,
+} from './figures.js';
+import { checkSummary, issueBlock } from './issues.js';
+import { inline } from './text.js';
+
+const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n');
+/** A heading and its list, or nothing when the list is empty. */
+const listed = (heading: string, items: string[]) =>
+  (items.length === 0 ? [] : [heading, list(items)]);
+
+function header({ facts, id }: PlanState): string[] {
+  const product = getFact(facts, 'product')?.text;
+  return [
+    `# ${product ? inline(product) : 'Ad plan'}`,
+    `Date: ${id.slice(0, 10)}. Plan: ${id}.`,
+    'If a generated picture is wrong, get a better image prompt with this command and the name of '
+      + `the ad, such as test-1: \`ad-expert fix-image ${id} <ad>\``,
+  ];
+}
+
+function beforePublishing(state: PlanState): string[] {
+  const { review, ads = [], strategy, issues } = state;
+  const campaigns = strategy?.campaigns.map(({ stage }) => stage) ?? [];
+  return [
+    ...listed('## Warnings', (review?.warnings ?? []).map((one) => `**Warning:** ${inline(one)}`)),
+    '## Before you publish',
+    ...checkSummary(ads, campaigns, issues),
+    list([
+      'Read every ad and caption yourself before you publish. The checks can miss things.',
+      'Look at every picture. The product must look as it does in your photo.',
+      NOT_GUARANTEED,
+      'This file holds private figures, such as what the product costs you. Do not share it as it is.',
+    ]),
+  ];
+}
+
+function productReview(review: Review | undefined): string[] {
+  if (!review) return [];
+  return [
+    '## Product review',
+    ...listed('### Who may buy, and why',
+      review.buyers.map(({ who, why }) => `**${inline(who)}:** ${inline(why)}`)),
+    ...listed('### What may stop them',
+      review.objections.map(({ objection, answer }) => `**${inline(objection)}** ${inline(answer)}`)),
+    ...listed('### Points to think about', review.concerns.map(inline)),
+  ];
+}
+
+function numbersSection(state: PlanState, { numbers }: Strategy): string[] {
+  return [
+    '## Numbers',
+    list(numberLines(state, numbers).map(inline)),
+    BREAK_EVEN_MEANING,
+    ...listed('How it was worked out:', workingLines(state, numbers)),
+  ];
+}
+
+function campaignSection(state: PlanState, strategy: Strategy, index: number): string[] {
+  const { numbers, campaigns, winnerRule } = strategy;
+  const { stage: name, choice, audience, why } = campaigns[index]!;
+  const stage = numbers.stages.find((one) => one.name === name);
+  const place = getFact(state.facts, 'location')?.text;
+  const issues = state.issues ?? [];
+  const ads = (state.ads ?? []).filter((ad) => ad.stage === name);
+  const adIds = new Set((state.ads ?? []).map(({ id }) => id));
+  return [
+    `## Campaign ${index + 1} of ${campaigns.length}: ${CAMPAIGN_NAMES[name]}`,
+    // A count issue carries the name of the campaign, not of an ad.
+    ...issues.filter(({ adId }) => adId === name && !adIds.has(adId)).map(issueBlock),
+    list([`**Objective:** ${inline(choice.objective)}`]),
+    ...(name === 'scale' && winnerRule ? [inline(winnerRule)] : []),
+    '### Ad set',
+    list([
+      `**Conversion location:** ${inline(choice.conversionLocation)}`,
+      ...(stage ? [`**Budget:** ${budgetLine(state, stage)}`] : []),
+      ...(place ? [`**Location:** ${inline(place)}`] : []),
+      `**Ages:** ${audience.ageMin} to ${audience.ageMax}`,
+      `**Audience:** ${inline(audience.description)}`,
+      ...(audience.interests.length > 0
+        ? [`**Interests:** ${audience.interests.map(inline).join(', ')}`] : []),
+      `**Why:** ${inline(why)}`,
+    ]),
+    ...(audience.interests.length > 0 ? [INTERESTS_NOTE] : []),
+    '### Ads',
+    ...(stage ? [`Put all of these in the one ad set: ${adCountLine(stage)}.`] : []),
+    ...ads.flatMap((ad) =>
+      adBlocks(ad, state.captions?.find(({ adId }) => adId === ad.id), issues)),
+  ];
+}
+
+function campaignSections(state: PlanState, strategy: Strategy): string[] {
+  const { campaigns, structureWhy } = strategy;
+  return [
+    ...(structureWhy ? ['## How the budget is split', inline(structureWhy)] : []),
+    ...(campaigns.length > 1 ? [ORDER_NOTE] : []),
+    ...campaigns.flatMap((_, index) => campaignSection(state, strategy, index)),
+  ];
+}
+
+function measuringSection(state: PlanState, { numbers }: Strategy): string[] {
+  if (numbers.rules.length === 0) return ['## Measuring rules', noRulesReason(numbers)];
+  return [
+    '## Measuring rules',
+    COST_PER_ORDER,
+    GUESSED_SETTINGS,
+    ...numbers.rules.flatMap((rule) => listed(`### ${CAMPAIGN_NAMES[rule.stage]} campaign`,
+      ruleLines(state, numbers, rule))),
+  ];
+}
+
+export function renderPlan(state: PlanState): string {
+  const { strategy } = state;
+  return `${[
+    ...header(state),
+    ...beforePublishing(state),
+    ...productReview(state.review),
+    ...(strategy
+      ? [...numbersSection(state, strategy), ...campaignSections(state, strategy),
+        ...measuringSection(state, strategy)]
+      : [NO_STRATEGY]),
+    '## What was not done',
+    list(['No web research was done.', 'Nothing was published.']),
+  ].join('\n\n')}\n`;
+}
