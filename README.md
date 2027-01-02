@@ -2,13 +2,13 @@
 
 Ad Expert is a tool you run in a terminal. It plans a Facebook and Instagram ad campaign together with you, for any shop and any product.
 
-You tell it what you sell and give it a product photo. It asks a few questions at a time, works out your figures, and shows you a strategy. Nothing is written until you approve it. Then it writes the ads, post captions and image prompts, checks them, and saves everything as one file that you can copy from into Meta Ads Manager.
+You tell it what you sell and give it a product photo. It asks a few questions at a time, looks a few things up on the web, works out your figures, and shows you a strategy. No ad is written until you approve it. Then it writes the ads, post captions and image prompts, checks them, and plans them on a calendar. Everything is saved as one file that you can copy from into Meta Ads Manager.
 
 ## What you need
 
 - A computer with [Node.js](https://nodejs.org) version 24 or newer. It includes `npm`.
 - [Git](https://git-scm.com), to download the tool.
-- A Claude account that can use the API. Real AI calls cost money.
+- A Claude account that can use the API. Real AI calls and web searches cost money.
 - A photo of your product: JPG, PNG or WebP, at most 5 MB.
 
 ## Install
@@ -65,7 +65,9 @@ For one order, without delivery.
 > 700
 ```
 
-After the questions, it shows the numbers and the campaigns, and asks:
+Two questions come in every plan: when the ads should start, and how many normal posts you can manage each week, from 0 to 7. Type `skip` to use the suggestion, which is tomorrow and 3 posts.
+
+Then it does its web research and shows the numbers, the campaigns, the dates and what it found. It asks:
 
 ```text
 Do you approve this strategy?
@@ -75,20 +77,43 @@ Do you approve this strategy?
   4. Use a different cost per order
 ```
 
+Here you can still change things:
+
+- **A question you skipped:** choose 3. The list shows what is not answered yet, and what the plan assumes instead.
+- **The cost per order:** choose 4 if you expect another amount than the estimate. The figures are then worked out again, and you see the new strategy before anything is written. This choice is not there when the plan uses your own past results.
+
 When it has finished, it says `Your plan is ready:` and where the file is.
 
 You can answer in Bangla or English. To add your photo, drag the file into the window when it asks, or type where it is.
+
+## The research
+
+Before the strategy, the tool searches the web **at most 8 times for each plan**. It looks for:
+
+- what similar shops offer,
+- what buyers worry about,
+- seasons and events in the next weeks,
+- what ads cost,
+- one more thing that matters for your product, such as sizes or safety.
+
+When you are asked to approve the strategy, the screen shows the main points, with links. Your plan file shows all of them. **Web pages can be wrong or old, so open the link before you rely on a point.** What it finds can shape who the ads are for, but it changes none of your figures, and the tool is told never to use it as a claim in an ad. If a search fails, the plan goes on and says what is missing.
+
+## The calendar and the posts
+
+Your plan has a calendar that says, day by day, which campaign to start and what to post. Each ad comes with a caption, so its picture can also be a normal post. The calendar uses those first. If you want more posts than that, the tool writes new ones, each with its own caption and image prompt.
+
+Dates of events come from web pages, so they are marked "check the date". Before you start the campaign after a test, choose the best ads with the rule in your plan. When the goal is orders, the rule has a second measure for a test with few orders. Wait only if the rule gives no answer, for example because hardly anyone has seen the ads, written or ordered. If the test keeps running while you wait, it costs more than planned. Only the later dates of the ads move.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `ad-expert new` | Start a plan. |
-| `ad-expert resume <plan>` | Continue a plan that you stopped. For a finished plan, it says where the file is. |
-| `ad-expert fix-image <plan> <ad>` | Get a better image prompt when a generated picture came out wrong. |
+| `ad-expert resume <plan>` | Continue a plan that you stopped. For a finished plan, it says where the file is, and offers to write new posts that are missing. |
+| `ad-expert fix-image <plan> <ad>` | Get a better image prompt when a generated picture came out wrong, for an ad or a new post. |
 | `ad-expert help` | Show the commands. |
 
-`<plan>` is a name such as `2027-01-31-a1b2`, and `<ad>` is a name such as `test-1` for an ad or `post-1` for a new post. Both are written in your plan file. Type `ad-expert resume` alone to see your plans. You can say what is wrong with a picture right away, for example `ad-expert fix-image 2027-01-31-a1b2 test-1 "the strap is missing"`.
+`<plan>` is a name such as `2027-01-31-a1b2`, and `<ad>` is the name of an ad, such as `single-1`, or of a new post, such as `post-1`. All of them are written in your plan file. The names of the ads depend on your campaigns. Type `ad-expert resume` alone to see your plans. You can say what is wrong with a picture right away, for example `ad-expert fix-image 2027-01-31-a1b2 single-1 "the strap is missing"`.
 
 Press Ctrl-C to stop at any time. Your answers are saved.
 
@@ -111,6 +136,7 @@ The tool does the sums itself; the AI does not. **Break-even** is the most you c
 
 - One order costs 10% to 30% of the price in ads, when you have no past results. The plan uses the high end.
 - 15% of orders are returned or refused. The tool asks you before using this.
+- Returned products can be sold again, if you skip that question. If yours cannot, each return costs you more than the plan shows.
 - The rules for stopping an ad or raising the budget are measured against break-even, for example stopping an ad that has spent 3 times break-even without an order.
 
 These are starting guesses, not market data. Your own results are a better guide.
@@ -137,23 +163,23 @@ Meta changes its rules and screen names. Check them in Meta's own help pages bef
 
 Your answers, including costs and budget, and your product photo are sent to the AI provider that writes the plan. The provider may keep them for up to 30 days. Check your provider's terms, and do not type anything you would not want to send, such as a customer's name or phone number.
 
-The tool also asks the provider to search the web, for example for competitor offers. Those requests hold only the answers that your ads may show, such as the product, the price and the places you sell to. They never hold your costs, budget, past results or photo.
+The tool also asks the provider to search the web. Those requests hold only the answers that your ads may show, such as the product, the price, the places you sell to and a delivery charge that the customer pays. They never hold your own costs, budget, past results or photo. Words from them can end up in a search engine.
 
 The tool does not publish anything and does not connect to your Meta account.
 
 ## Costs
 
-Every real AI call and web search costs money, charged to your Claude account. One plan takes several calls, and more when ads have to be rewritten or you change your answers. `fix-image` also makes calls. Check the prices and set a spending limit with your provider. This is separate from the money you spend on ads.
+Every real AI call and web search costs money, charged to your Claude account. One plan takes about 20 or more calls and up to 8 searches. It takes more calls when you want more posts, when ads or posts have to be rewritten, or when you change your answers. `fix-image` also makes calls. Check the prices and set a spending limit with your provider. This is separate from the money you spend on ads.
 
 ## What it does not do
 
 - It publishes nothing and spends no ad money. You create the campaign in Ads Manager yourself.
 - It generates no images. It writes image prompts that you paste into an image generator of your choice, with your photo.
 - It promises no sales. Every forecast may be wrong.
-- Its web research is small: at most 8 searches for each plan. What it finds is never used as a claim in your ads.
+- It cannot tell whether a web page is right.
 - It remembers nothing from one plan to the next.
 
-The checks can miss things. Read every ad yourself before you publish it.
+The checks can miss things, such as a claim or the name of another shop. Read every ad and post yourself before you publish it.
 
 ## For people who change the code
 
@@ -163,4 +189,4 @@ npm run typecheck
 npm run eval
 ```
 
-The first two use no AI and cost nothing. `npm run eval` runs six made-up samples with the real AI, **which costs money**. It asks for a `yes` first. See [evals/scoring.md](evals/scoring.md).
+The first two use no AI and cost nothing. `npm run eval` runs six made-up samples with the real AI and real web searches, **which cost money**. It asks for a `yes` first. See [evals/scoring.md](evals/scoring.md).

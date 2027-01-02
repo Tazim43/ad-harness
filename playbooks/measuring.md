@@ -32,11 +32,11 @@ Likes, views and cheap messages can look good while the shop loses money. Use th
 ## Habits that help
 
 - Write down orders every day, with the ad they came from. For chat orders, ask the buyer or look at which ad started the chat.
-- Wait for enough orders before judging. One good day or one bad day proves little.
+- Wait for enough orders before judging the cost per order. One good day or one bad day proves little.
 - Change one thing at a time, and not every day. Otherwise nobody can tell what helped.
 - Raise the budget in small steps and check the cost again before the next step.
 - Work out the cost per order from orders **placed**. Break-even already allows for returns, so do not take them off again.
 - Keep a separate count of delivered and returned orders. If the real return rate differs from the one in the plan, break-even must be worked out again with the real rate.
-- To choose winners, compare the cost per order of ads that have spent enough. Do not use likes.
+- To choose winners, follow the rule in the plan. When the goal is orders, it compares the cost per order. With too few orders, it uses a second measure: the cost per message, call or click. For other goals, it compares the cost per message, per call or per person reached. Wait longer only if the rule gives no answer. Do not use likes.
 
 Never say that a result will continue or that a bigger budget will bring more sales. Say what the numbers show and what to check next.

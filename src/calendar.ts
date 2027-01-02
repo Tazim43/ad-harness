@@ -7,8 +7,15 @@ import type { Stage, StageName } from './structure.js';
 /** Stands with every event, because its date is from a web page. */
 export const CHECK_DATE = 'check the date';
 
-const CHOOSE_WINNERS = 'Choose the winning ads first, with the rule for choosing winners. If the test has '
-  + 'too few orders for that, wait. Every later date then moves by as many days as you wait.';
+/**
+ * What to do between the test and scale, for the calendar and the approval screen. It fits every goal:
+ * only the rule for orders has a second measure, and the other rules do not count orders.
+ */
+export const JUDGE_TEST = 'Judge the test first. Choose the winning ads with the rule for choosing winners, which '
+  + 'stands under the Scale campaign. Follow it also when it names a second measure. Wait only if it gives no answer '
+  + 'at all, for example because hardly anyone has seen the ads, written or ordered. The test may keep running while '
+  + 'you wait, but that costs more than planned. If you do not want that, pause it and decide with what there is. '
+  + 'If you wait, the later dates of the ads move by as many days. Events keep their dates, and the posts need not move.';
 
 export interface CalendarDay {
   date: string;
@@ -74,7 +81,7 @@ export function buildCalendar(i: {
     const day: CalendarDay = {
       date,
       ads: dates.filter(({ first, last }) => first <= date && date <= last).map(({ stage, first }) =>
-        ({ stage, ...(stage === 'scale' && date === first && { note: CHOOSE_WINNERS }) })),
+        ({ stage, ...(stage === 'scale' && date === first && { note: JUDGE_TEST }) })),
     };
     if (isPostDay(days.length, i.postsPerWeek)) {
       const caption = captions[posts];

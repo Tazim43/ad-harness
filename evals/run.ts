@@ -48,7 +48,7 @@ interface Work { stages: Stage[]; newPosts: number }
 const postCalls = (newPosts: number) => Math.ceil(newPosts / POSTS_AT_ONCE);
 
 /** The requests of one sample when nothing needs to be rewritten. */
-const usualCalls = ({ stages, newPosts }: Work) => 4 + RESEARCH_CALLS + TOPICS.length + 2 * stages.length + 1
+export const usualCalls = ({ stages, newPosts }: Work) => 4 + RESEARCH_CALLS + TOPICS.length + 2 * stages.length + 1
   + 2 * postCalls(newPosts);
 
 /**

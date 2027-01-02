@@ -94,7 +94,7 @@ export function findingLines({ findings }: Research): string[] {
 }
 
 /** A link that Markdown shows in full and as it is. */
-function plainLink(url: string): string {
+export function plainLink(url: string): string {
   const link = visibleLine(url);
   return /^https?:/i.test(link)
     ? `<${link.replace(/[<>\s]/gu, (sign) => encodeURIComponent(sign))}>` : inline(link);

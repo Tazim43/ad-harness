@@ -18,7 +18,7 @@
     "channel": "whatsapp",
     "adLanguage": "both",
     "startDate": "tomorrow",
-    "postsPerWeek": "3"
+    "postsPerWeek": "5"
   },
   "details": [
     { "about": "জারের ওজন", "text": "৫০০ গ্রাম", "ads": true },

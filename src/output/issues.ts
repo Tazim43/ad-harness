@@ -44,6 +44,10 @@ export function ownerText({ rule, detail, forOwner }: Issue): string {
 export const issueBlock = (issue: Issue) =>
   `**${issue.rule === NOT_CHECKED ? 'Check: claims not checked' : 'Check'}.** ${inline(ownerText(issue))}`;
 
+/** True when a note stands beside one of these parts, or when nobody checked the claims. */
+export const hasCheck = (issues: Issue[], id: string, parts: Issue['part'][]) =>
+  issues.some(({ adId, part, rule }) => adId === id && (parts.includes(part) || rule === NOT_CHECKED));
+
 const ids = (items: string[]) => items.map(inline).join(', ');
 
 /** How many of the ads, or of the new posts, have an issue, and which claims nobody checked. */

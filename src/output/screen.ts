@@ -1,5 +1,5 @@
 import { answerText, sourceMark } from '../answers.js';
-import { stageDates } from '../calendar.js';
+import { JUDGE_TEST, stageDates } from '../calendar.js';
 import { dateInWords } from '../dates.js';
 import { getFact } from '../facts.js';
 import type { PlanState } from '../state.js';
@@ -52,8 +52,7 @@ function dateLines({ facts }: PlanState, { stages }: Numbers): string[] {
     ...stageDates(start.text, stages).map(({ stage, first, last }) =>
       `${CAMPAIGN_NAMES[stage]}: ${dateInWords(first)} to ${dateInWords(last)}`),
     `Normal posts: ${posts.text} a week${sourceMark(posts)}`,
-    ...(stages.length > 1 ? ['If the test has too few orders to choose the winners, wait before you start '
-      + 'scale. The later dates then move too.'] : []),
+    ...(stages.length > 1 ? [JUDGE_TEST] : []),
     'You can change the start date and the number of posts like any other answer.',
   ];
 }

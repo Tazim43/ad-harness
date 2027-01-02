@@ -70,7 +70,7 @@ const PER_CONTACT: Record<Channel, string> = {
 };
 
 /** How to pick the ads that move on to the scale campaign, by what the owner wants from them. */
-function winnerRule(goal: Goal, channel: Channel, judgeAfterOrders: number): string {
+export function winnerRule(goal: Goal, channel: Channel, judgeAfterOrders: number): string {
   const start = 'Choose the winners from the test: the ads with the lowest';
   if (goal === 'awareness') {
     return `${start} cost per 1,000 people reached (the column may say "Accounts Center accounts reached").`;
