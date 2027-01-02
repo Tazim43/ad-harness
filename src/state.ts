@@ -116,6 +116,7 @@ const IssueSchema: z.ZodType<Issue> = z.strictObject({
   part: z.enum(['ad', 'caption', 'image']),
   rule: z.string(),
   detail: z.string(),
+  forOwner: z.string().optional(),
 });
 
 // Strict, so that a field this version does not know is never dropped without a word.

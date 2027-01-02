@@ -4,7 +4,9 @@ import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
 import {
   adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
   GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, ORDER_NOTE, ruleLines,
+  shareLine,
 } from './figures.js';
+import { ownerText } from './issues.js';
 import { oneLine } from './text.js';
 
 // The approval screen is read in a terminal, so it has no Markdown.
@@ -13,7 +15,7 @@ const section = (title: string, lines: string[]) =>
   (lines.length === 0 ? [] : [[title, ...lines].join('\n')]);
 const indented = (lines: string[]) => lines.map((line) => `  ${line}`);
 
-function campaignLines(state: PlanState, { numbers, campaigns }: Strategy): string[] {
+function campaignLines(state: PlanState, { numbers, campaigns, winnerRule }: Strategy): string[] {
   const place = getFact(state.facts, 'location')?.text;
   return campaigns.flatMap(({ stage: name, choice, audience, why }, index) => {
     const stage = numbers.stages.find((one) => one.name === name);
@@ -21,28 +23,29 @@ function campaignLines(state: PlanState, { numbers, campaigns }: Strategy): stri
     return [
       `${index + 1}. ${CAMPAIGN_NAMES[name]}`,
       ...indented([
-        ...(stage ? [`Budget: ${budgetLine(state, stage)}`, `Ads: ${adCountLine(stage)}`] : []),
+        ...(stage ? [`Budget: ${budgetLine(state, stage)}`, `Ads: ${adCountLine(stage.newAds, stage)}`] : []),
         `Objective: ${oneLine(choice.objective)}, in ${oneLine(choice.conversionLocation)}`,
         `Audience: ${oneLine(audience.description)}, ages ${audience.ageMin} to ${audience.ageMax}`,
         ...(place ? [`Place: ${oneLine(place)}`] : []),
         ...(interests ? [`Interests: ${interests}`] : []),
         `Reason: ${oneLine(why)}`,
+        ...(name === 'scale' && winnerRule ? [oneLine(winnerRule)] : []),
       ]),
     ];
   });
 }
 
 function strategySections(state: PlanState, strategy: Strategy): string[] {
-  const { numbers, campaigns, structureWhy, winnerRule } = strategy;
+  const { numbers, campaigns, structureWhy } = strategy;
   const rules = numbers.rules.flatMap((rule) =>
-    [`${CAMPAIGN_NAMES[rule.stage]}:`, ...indented(ruleLines(state, numbers, rule))]);
+    [`${CAMPAIGN_NAMES[rule.stage]}:`, ...indented(
+      [...ruleLines(state, numbers, rule), ...shareLine(state, numbers, rule)])]);
   return [
     ...section('NUMBERS', indented([...numberLines(state, numbers), BREAK_EVEN_MEANING])),
     ...section('CAMPAIGNS', [
       ...(structureWhy ? [oneLine(structureWhy)] : []),
       ...campaignLines(state, strategy),
       ...(campaigns.some(({ audience }) => audience.interests.length > 0) ? [INTERESTS_NOTE] : []),
-      ...(winnerRule ? [oneLine(winnerRule)] : []),
       ...(campaigns.length > 1 ? [ORDER_NOTE] : []),
     ]),
     ...section('MEASURING RULES', indented(rules.length > 0
@@ -56,6 +59,8 @@ export function renderStrategy(state: PlanState): string {
   return [
     ...section('WARNINGS', bullets(review?.warnings ?? [])),
     ...(strategy ? strategySections(state, strategy) : [NO_STRATEGY]),
+    ...section('ADS TO CHECK', bullets((state.issues ?? []).map(({ adId, part, ...issue }) =>
+      `${adId} (${part}): ${ownerText({ adId, part, ...issue })}`))),
     ...section('POINTS TO THINK ABOUT', bullets(review?.concerns ?? [])),
     NOT_GUARANTEED,
   ].join('\n\n');

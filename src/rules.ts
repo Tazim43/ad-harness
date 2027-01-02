@@ -33,3 +33,22 @@ export function measuringRules(
 export function raisedDailyBudget(dailyBudget: number, percent: number): number {
   return Math.floor((dailyBudget * (100 + percent)) / 100);
 }
+
+/** What one of several ads gets if Meta shared the budget of a stage evenly, which it does not. */
+export interface EvenShare {
+  ads: number;
+  adBudget: number;
+  /** The orders that the share could bring at the expected cost. */
+  orders: number;
+  enoughToJudge: boolean;
+}
+
+/** `null` for a single ad, which has the whole budget. */
+export function evenShare(i: {
+  budget: number; ads: number; costPerOrder: number; judgeAfterOrders: number;
+}): EvenShare | null {
+  if (i.ads < 2) return null;
+  const adBudget = Math.floor(i.budget / i.ads);
+  const orders = Math.floor(adBudget / i.costPerOrder);
+  return { ads: i.ads, adBudget, orders, enoughToJudge: orders >= i.judgeAfterOrders };
+}

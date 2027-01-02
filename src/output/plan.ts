@@ -6,7 +6,7 @@ import { adBlocks } from './ads.js';
 import {
   adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
   GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, ORDER_NOTE, ruleLines,
-  workingLines,
+  shareText, workingLines,
 } from './figures.js';
 import { checkSummary, issueBlock } from './issues.js';
 import { inline } from './text.js';
@@ -16,13 +16,14 @@ const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n');
 const listed = (heading: string, items: string[]) =>
   (items.length === 0 ? [] : [heading, list(items)]);
 
-function header({ facts, id }: PlanState): string[] {
+function header({ facts, id, ads = [] }: PlanState): string[] {
+  const first = ads[0]?.id;
   const product = getFact(facts, 'product')?.text;
   return [
     `# ${product ? inline(product) : 'Ad plan'}`,
     `Date: ${id.slice(0, 10)}. Plan: ${id}.`,
-    'If a generated picture is wrong, get a better image prompt with this command and the name of '
-      + `the ad, such as test-1: \`ad-expert fix-image ${id} <ad>\``,
+    ...(first ? ['If a generated picture is wrong, get a better image prompt with this command, '
+      + `ending in the name of that ad: \`ad-expert fix-image ${id} ${inline(first)}\``] : []),
   ];
 }
 
@@ -89,8 +90,9 @@ function campaignSection(state: PlanState, strategy: Strategy, index: number): s
       `**Why:** ${inline(why)}`,
     ]),
     ...(audience.interests.length > 0 ? [INTERESTS_NOTE] : []),
-    '### Ads',
-    ...(stage ? [`Put all of these in the one ad set: ${adCountLine(stage)}.`] : []),
+    ...(ads.length > 0 ? ['### Ads'] : []),
+    ...(stage && ads.length > 0
+      ? [`Put all of these in the one ad set: ${adCountLine(ads.length, stage)}.`] : []),
     ...ads.flatMap((ad) =>
       adBlocks(ad, state.captions?.find(({ adId }) => adId === ad.id), issues)),
   ];
@@ -105,14 +107,17 @@ function campaignSections(state: PlanState, strategy: Strategy): string[] {
   ];
 }
 
-function measuringSection(state: PlanState, { numbers }: Strategy): string[] {
+function measuringSection(state: PlanState, strategy: Strategy): string[] {
+  const { numbers } = strategy;
   if (numbers.rules.length === 0) return ['## Measuring rules', noRulesReason(numbers)];
   return [
     '## Measuring rules',
     COST_PER_ORDER,
     GUESSED_SETTINGS,
-    ...numbers.rules.flatMap((rule) => listed(`### ${CAMPAIGN_NAMES[rule.stage]} campaign`,
-      ruleLines(state, numbers, rule))),
+    ...numbers.rules.flatMap((rule) => [
+      ...listed(`### ${CAMPAIGN_NAMES[rule.stage]} campaign`, ruleLines(state, numbers, rule)),
+      ...shareText(state, strategy, rule),
+    ]),
   ];
 }
 

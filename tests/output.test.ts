@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from 'vitest';
+import { checkAd, checkCaption, checkSet, type CheckContext } from '../src/checks.js';
 import type { Fact } from '../src/facts.js';
 import { buildImagePrompt } from '../src/image-prompt.js';
 import { formatMoney } from '../src/money.js';
@@ -174,6 +175,151 @@ describe.each([['plan', renderPlan], ['approval screen', renderStrategy]] as con
   });
 });
 
+describe('what a small budget can show', () => {
+  // 900,000 over 30 days: 360,000 for 4 test ads, 540,000 for 2 new ads and 2 winners.
+  const inRules = (out: string, from: string, to: string) =>
+    between(out.slice(out.indexOf('## Measuring rules')), from, to);
+
+  test('says what an even share of each campaign could bring', () => {
+    const out = renderPlan(stateFor());
+    const inTest = inRules(out, '### Test campaign', '### Scale campaign');
+    expect(inTest).toMatch(/each of the 4 ads gets about \$900\.00.*about 3 orders \(estimate\)/);
+    expect(inTest).toContain('Meta does not share it evenly');
+    expect(inTest).toContain('Most ads will not reach the 5 orders');
+    expect(inTest).toContain('first sign and not proof');
+    expect(inTest).toContain('second measure');
+    const inScale = inRules(out, '### Scale campaign', '## What was not done');
+    expect(inScale).toMatch(/each of the 4 ads gets about \$1,350\.00.*about 4 orders \(estimate\)/);
+    expect(inScale).not.toContain('second measure');
+  });
+
+  test('does not warn when an even share is enough, and counts one ad in no share', () => {
+    const out = renderPlan(stateFor({ budget: 900000, past: [10000, 10] }));
+    expect(out).toContain('Meta does not share it evenly');
+    expect(out).not.toContain('first sign');
+  });
+
+  test('does not speak of a second measure when winners are not chosen by orders', () => {
+    const state = stateFor();
+    state.facts = [...state.facts, fact('goal', 'messages')];
+    const out = renderPlan(state);
+    expect(out).toContain('first sign and not proof');
+    expect(out).not.toContain('second measure');
+  });
+
+  test('has one line for each campaign on the approval screen', () => {
+    const found = lines(renderStrategy(stateFor({}, { ads: undefined })))
+      .filter((line) => line.includes('Even share'));
+    expect(found).toHaveLength(2);
+    expect(found[0]).toMatch(/\$900\.00 for each of 4 ads, about 3 orders each \(estimate\).*first sign/);
+  });
+
+  test('is left out when there are no rules', () => {
+    for (const render of [renderPlan, renderStrategy]) {
+      expect(render(stateFor({ cost: 99000 }))).not.toMatch(/even(ly| share)/i);
+    }
+  });
+
+  test('says after a raise that the money runs out sooner', () => {
+    for (const render of [renderPlan, renderStrategy]) {
+      expect(render(stateFor())).toMatch(/daily budget from.*runs out sooner.*unless you add more/);
+    }
+  });
+});
+
+describe('a losing offer', () => {
+  test.each([['below zero', { cost: 99000 }], ['zero', { cost: 92000, returns: 'you' as const }]])(
+    'the working says that nothing is left for ads when break-even is %s', (name, offer) => {
+      const state = stateFor(offer);
+      if (name === 'zero') {
+        state.facts = state.facts.map((one) =>
+          (one.key === 'returnRate' || one.key === 'returnCost' ? { ...one, value: 0 } : one));
+        state.strategy = strategyFor(calculateNumbers(state.facts, playbooks) as Numbers);
+        expect(state.strategy.numbers.breakEven).toBe(0);
+      }
+      expect(between(renderPlan(state), 'How it was worked out', '## How the budget'))
+        .toMatch(/nothing is left to spend on ads/i);
+    });
+});
+
+describe('other shapes of plan', () => {
+  test.each([[300000, ['single']], [2000000, ['test', 'scale', 'warm']]])(
+    'a budget of %i gives the campaigns %s, each with its ads and rules', (budget, names) => {
+      const state = stateFor({ budget });
+      expect(state.strategy!.numbers.stages.map(({ name }) => name)).toEqual(names);
+      const out = renderPlan(state);
+      expect(headings(out).filter((line) => /^## Campaign \d/.test(line))).toHaveLength(names.length);
+      for (const ad of state.ads!) expect(headings(out).join('\n')).toContain(`Ad ${ad.id}:`);
+      expect(out.match(/^### \w+ campaign$/gm)).toHaveLength(names.length);
+      expect(renderStrategy(state).match(/Even share/g)).toHaveLength(names.length);
+    });
+
+  test.each(['bangla', 'english'] as const)('ads in %s only', (language) => {
+    const state = stateFor();
+    state.ads = state.ads!.map((ad) => ({ ...ad, copy: ad.copy.filter((one) => one.language === language) }));
+    state.captions = state.captions!.map((one) =>
+      ({ ...one, versions: one.versions.filter((version) => version.language === language) }));
+    const out = renderPlan(state);
+    const other = language === 'bangla' ? 'English' : 'Bangla';
+    expect(out).toContain(`Primary text (${language === 'bangla' ? 'Bangla' : 'English'})`);
+    expect(out).not.toContain(`(${other})`);
+    expect(split(out).blocks).toContain(state.ads[0]!.copy[0]!.primaryText);
+  });
+});
+
+test('the winner rule stands under the Scale campaign on the approval screen', () => {
+  const out = renderStrategy(stateFor());
+  expect(out.indexOf('Choose the cheapest orders.')).toBeGreaterThan(out.indexOf('2. Scale'));
+  expect(out.indexOf('Choose the cheapest orders.')).toBeLessThan(out.indexOf('Campaigns run one'));
+  expect(out.indexOf('1. Test')).toBeLessThan(out.indexOf('2. Scale'));
+  expect(between(out, '1. Test', '2. Scale')).not.toContain('Choose the cheapest');
+});
+
+describe('notes for the owner', () => {
+  const INTERNAL = /factsUsed|list only|facts for ads|primaryText|callToAction|customerType|adId|claim_words|unknown_fact|same_angle|call_to_action|claims_not_checked/i;
+
+  function realIssues(): Issue[] {
+    const context: CheckContext = { facts: factsFor(), playbooks, languages: ['english'],
+      callToActions: ['Send message'], year: 2027 };
+    const ad = (id: string, primaryText: string, more: Partial<Ad> = {}) => adFor(id, {
+      angle: 'Same angle', factsUsed: [],
+      copy: [{ language: 'english', primaryText, headline: 'A bag' }], ...more,
+    });
+    const words = Object.values(playbooks.claimWords).map((phrases) => phrases[0]).join('. ');
+    const ads = [
+      ad('test-1', `${'long '.repeat(200)}777 taka. ${words}.`, { callToAction: 'Shop now', factsUsed: ['nothing'] }),
+      ad('test-2', 'অফিসের ব্যাগ'),
+    ];
+    ads[1]!.copy.push({ language: 'bangla', primaryText: 'ব্যাগ', headline: 'ব্যাগ' });
+    return [
+      ...ads.flatMap((one) => checkAd(one, context)),
+      ...checkCaption({ ...captionFor('test-1'), factsUsed: ['nothing'], versions: [{ language: 'english',
+        opening: 'অফিসের ব্যাগ', body: `Only 888. ${words}. ${'long '.repeat(600)}`,
+        callToAction: 'Write.', hashtags: [] }] }, context),
+      ...checkCaption(captionFor('test-2'), { ...context, languages: ['bangla'] }),
+      ...checkSet(ads, [{ name: 'test', newAds: 4, winnerSlots: 0, budget: 1, days: 1, dailyBudget: 1 }]),
+      { adId: 'test-3', part: 'ad', rule: 'claims_not_checked',
+        detail: 'The check for claims that no fact supports did not run on this ad. Read every claim yourself before you publish.' },
+    ];
+  }
+
+  test.each(['as checked now', 'saved before owner wording'])('name no internal field, %s', (when) => {
+    let issues = realIssues();
+    expect(new Set(issues.map(({ rule }) => rule))).toEqual(new Set(['length', 'call_to_action',
+      'language', 'unknown_fact', 'number', 'claim_words', 'count', 'same_angle', 'claims_not_checked']));
+    if (when !== 'as checked now') issues = issues.map(({ forOwner: _, ...one }) => one);
+    for (const render of [renderPlan, renderStrategy]) {
+      const out = render(stateFor({}, { issues })).replace(/\\/g, '');
+      expect(out).not.toMatch(INTERNAL);
+      for (const quoted of ['"777"', '"888"', '"Shop now"', '"Same angle"']) expect(out).toContain(quoted);
+    }
+  });
+
+  test('never name a private value that the ad did not hold', () => {
+    for (const { forOwner = '' } of realIssues()) expect(forOwner).not.toMatch(/450|productCost|private/i);
+  });
+});
+
 describe('plan', () => {
   test('starts with the product, the date and the plan name, and warns that it is private', () => {
     const out = renderPlan(stateFor());
@@ -192,6 +338,22 @@ describe('plan', () => {
 
   test('adds the product to the loss of a return that cannot be sold again', () => {
     expect(renderPlan(stateFor({ resalable: 'no' }))).toContain(money(58000));
+  });
+
+  test('the command for a picture names a real ad, and is left out without ads', () => {
+    expect(renderPlan(stateFor({ budget: 300000 })))
+      .toContain('`ad-expert fix-image 2027-01-02-ab12 single-1`');
+    const none = renderPlan(stateFor({}, { ads: undefined, captions: undefined, issues: undefined }));
+    expect(none).not.toContain('fix-image');
+  });
+
+  test('counts the ads that are listed, and says nothing when there are none', () => {
+    const state = stateFor();
+    const fewer = renderPlan({ ...state, ads: state.ads!.filter(({ id }) => id !== 'test-4') });
+    expect(fewer).toContain('in the one ad set: 3 new ads.');
+    expect(fewer).toContain('2 new ads, plus 2 winners from the test');
+    expect(renderPlan({ ...state, ads: [state.ads![0]!] })).toContain('in the one ad set: 1 new ad.');
+    expect(renderPlan({ ...state, ads: [] })).not.toContain('one ad set:');
   });
 
   test('uses Ads Manager order', () => {

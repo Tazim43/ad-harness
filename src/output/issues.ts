@@ -1,3 +1,4 @@
+import { NOT_BACKED, UNKNOWN_FACT } from '../checks.js';
 import type { Ad, Issue } from '../steps/ads.js';
 import { inline } from './text.js';
 
@@ -5,8 +6,23 @@ import { inline } from './text.js';
 
 const NOT_CHECKED = 'claims_not_checked';
 
-export const issueBlock = ({ rule, detail }: Issue) =>
-  `**${rule === NOT_CHECKED ? 'Check: claims not checked' : 'Check'}.** ${inline(detail)}`;
+/**
+ * What the owner reads. A `detail` without owner wording is shown as it is, except where it speaks
+ * to the writer, which plans saved before the owner wording do.
+ */
+export function ownerText({ rule, detail, forOwner }: Issue): string {
+  if (forOwner) return forOwner;
+  if (rule === 'unknown_fact') return UNKNOWN_FACT;
+  if (rule === 'claim_words') return detail.replace(/ No fact listed in "factsUsed".*$/s, ` ${NOT_BACKED}`);
+  if (rule === 'number') {
+    return detail.replace(/^The facts for ads do not/, 'Your answers for ads do not')
+      .replace(/ Take it out, or use the exact number from a fact\.$/, ' Take it out if it is not right.');
+  }
+  return detail;
+}
+
+export const issueBlock = (issue: Issue) =>
+  `**${issue.rule === NOT_CHECKED ? 'Check: claims not checked' : 'Check'}.** ${inline(ownerText(issue))}`;
 
 const ids = (items: string[]) => items.map(inline).join(', ');
 
