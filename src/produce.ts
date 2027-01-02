@@ -10,7 +10,7 @@ import type { Stage } from './structure.js';
 
 const MOST_REWRITES = 2;
 /** The claim check gave no answer. A rewrite cannot fix that. */
-const NOT_CHECKED = 'claims_not_checked';
+export const NOT_CHECKED = 'claims_not_checked';
 
 function approvedStrategy({ strategy, approvedAt }: PlanState): Strategy {
   if (!strategy || !approvedAt) {

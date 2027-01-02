@@ -13,13 +13,30 @@ import { isOpenField, MAX_OPTIONAL_ROUNDS, proposeQuestions, type Question } fro
 
 const MAX_PER_TURN = 3;
 const SKIP_OPTION = 'I am not sure, skip this';
+const KEEP_OPTION = 'Keep it as it is';
 
 type Outcome = 'answered' | 'skipped' | 'enough';
 type Reply = 'yes' | 'no' | Command;
 
-/** Talks with the user until every required fact is known. Saves after each answer. */
+/** The label of every fact that came from the photo. */
+export const PHOTO_LABEL = 'Seen in the photo';
+
+/**
+ * Talks with the user until every required fact is known. Saves after each answer. Once the intake
+ * is done, it only asks for what a changed fact has left open.
+ */
 export function runIntake(state: PlanState, deps: Deps): Promise<PlanState> {
   return new Intake(state, deps).run();
+}
+
+/** Asks for a new answer to a known fact, without saving it. Undefined if the user keeps the old one. */
+export function askNewAnswer(state: PlanState, deps: Deps, old: Fact): Promise<Fact | undefined> {
+  return new Intake(state, deps).newAnswer(old);
+}
+
+/** Asks for the most the user expects to pay for one order. The plan cannot go on without it. */
+export async function askCostCeiling(state: PlanState, deps: Deps): Promise<PlanState> {
+  return { ...state, facts: setFact(state.facts, await new Intake(state, deps).costCeiling()) };
 }
 
 class Intake {
@@ -28,7 +45,11 @@ class Intake {
   async run(): Promise<PlanState> {
     await this.hearIdea();
     for (;;) {
-      if (marginConflict(this.state.facts)) {
+      const [again, ...askAgain] = this.state.askAgain ?? [];
+      if (again) {
+        if (isOpenField(this.deps, this.state, again)) await this.askTurn([defaultQuestion(again)], false);
+        await this.update({ askAgain });
+      } else if (marginConflict(this.state.facts)) {
         await this.settleMargin();
       } else if (getFact(this.state.facts, 'photo') && !this.state.photoChecked) {
         await this.confirmPhoto();
@@ -44,6 +65,43 @@ class Intake {
     }
     await this.update({ intakeDone: true });
     return this.state;
+  }
+
+  async newAnswer(old: Fact): Promise<Fact | undefined> {
+    const { ui } = this.deps;
+    ui.say(`Your answer now is "${describeFact(old)}". Type "skip" to keep it.`);
+    if (old.key.startsWith('extra:')) {
+      const answer = await this.typedExtra(
+        `${old.label}\nWhat is the right answer?`, !old.private);
+      return typeof answer === 'string' ? undefined
+        : { ...extraFact([], old.label, answer.text, answer.open), key: old.key };
+    }
+    const key = old.key as CoreKey;
+    const { question, choices } = FIELDS[key];
+    if (choices) {
+      const choice = await ui.chooseOr(question, [...Object.values(choices), KEEP_OPTION], commandIn);
+      const code = typeof choice === 'number' ? Object.keys(choices)[choice] : undefined;
+      return code === undefined ? undefined : this.chosen(key, code);
+    }
+    let source: Source = 'you';
+    if (old.source === 'estimate') {
+      const choice = await ui.chooseOr('That is an estimate. Is the new figure a real one?',
+        ['Yes, I know it', 'No, it is still my best guess', KEEP_OPTION], commandIn);
+      if (choice !== 0 && choice !== 1) return undefined;
+      if (choice === 1) source = 'estimate';
+    }
+    const answer = await this.typedFact(key, question, source);
+    return typeof answer === 'string' ? undefined : answer;
+  }
+
+  async costCeiling(): Promise<Fact> {
+    const { question, why } = FIELDS.costCeiling;
+    this.deps.ui.say(why);
+    for (;;) {
+      const answer = await this.typedFact('costCeiling', question);
+      if (typeof answer !== 'string') return answer;
+      this.deps.ui.say(whyNeeded('costCeiling'));
+    }
   }
 
   private async update(change: Partial<PlanState>): Promise<void> {
@@ -190,7 +248,7 @@ class Intake {
       const { image } = await loadPhoto(join(store.dir(this.state.id), name));
       const { details } = await describePhoto(this.deps, image);
       const facts = details.reduce((list, detail) =>
-        setFact(list, { key: nextExtraKey(list), label: 'Seen in the photo', text: detail, source: 'photo' }),
+        setFact(list, { key: nextExtraKey(list), label: PHOTO_LABEL, text: detail, source: 'photo' }),
       this.state.facts);
       await this.update({ facts });
     }
@@ -292,54 +350,72 @@ class Intake {
   }
 
   private async askExtra({ question, canAppearInAds }: Question): Promise<Outcome> {
+    const answer = await this.typedExtra(question, canAppearInAds);
+    if (answer === 'enough') return 'enough';
+    if (answer === 'skip') return this.skip(question);
+    await this.remember(extraFact(this.state.facts, question, answer.text, answer.open));
+    return answer.enough ? 'enough' : 'answered';
+  }
+
+  /** Asks until there is an answer or a command. `open` is true if the ads may show the answer. */
+  private async typedExtra(
+    question: string, canAppearInAds: boolean,
+  ): Promise<{ text: string; open: boolean; enough: boolean } | Command> {
     const { ui } = this.deps;
     const shown = canAppearInAds ? `${question}\nYour answer may be used in the ads.` : question;
     for (;;) {
-      const typed = (await ui.ask(shown)).trim();
-      if (typed === '') {
+      const text = (await ui.ask(shown)).trim();
+      if (text === '') {
         ui.say('Please type an answer, or "skip".');
         continue;
       }
-      const command = commandIn(typed);
-      if (command === 'enough') return 'enough';
-      if (command === 'skip') return this.skip(question);
-      const allowed = canAppearInAds ? await this.mayShow(typed) : 'yes';
+      const command = commandIn(text);
+      if (command) return command;
+      const allowed = canAppearInAds ? await this.mayShow(text) : 'yes';
       if (allowed === 'no') continue;
       // A command at the check is no permission, but the answer itself was given.
-      await this.remember(
-        extraFact(this.state.facts, question, typed, canAppearInAds && allowed === 'yes'));
-      return allowed === 'enough' ? 'enough' : 'answered';
+      return { text, open: canAppearInAds && allowed === 'yes', enough: allowed === 'enough' };
     }
   }
 
   private async askField(key: CoreKey, question: string, source: Source = 'you'): Promise<Outcome> {
     const { ui } = this.deps;
-    const { choices, hint } = FIELDS[key];
+    const { choices } = FIELDS[key];
     const required = missingRequired(this.state.facts).includes(key);
     if (choices) return this.askChoice(key, question, choices, required);
     for (;;) {
+      const answer = await this.typedFact(key, question, source);
+      if (typeof answer !== 'string') {
+        await this.remember(answer);
+        return 'answered';
+      }
+      if (answer === 'enough') return 'enough';
+      if (!required) return this.skip(key);
+      const instead = source === 'you' ? await this.withoutAnswer(key) : undefined;
+      if (instead) return instead;
+      ui.say(source === 'estimate' ? 'Even a rough number helps. I cannot do the sums without one.'
+        : whyNeeded(key));
+    }
+  }
+
+  /** Asks until there is an answer that can be used, or a command. Saves nothing. */
+  private async typedFact(
+    key: CoreKey, question: string, source: Source = 'you',
+  ): Promise<Fact | Command> {
+    const { ui } = this.deps;
+    const { hint } = FIELDS[key];
+    for (;;) {
       const typed = await ui.ask(hint ? `${question}\n${hint}` : question);
-      let reply: Reply | undefined = commandIn(typed);
-      if (!reply) {
-        const read = await this.read(key, typed, source);
-        if (!read.ok) {
-          ui.say(read.reason);
-          continue;
-        }
-        reply = isShown(read.fact) ? await this.mayShow(read.fact.text) : 'yes';
-        if (reply === 'yes') {
-          await this.remember(read.fact);
-          return 'answered';
-        }
+      const command = commandIn(typed);
+      if (command) return command;
+      const read = await this.read(key, typed, source);
+      if (!read.ok) {
+        ui.say(read.reason);
+        continue;
       }
-      if (reply === 'enough') return 'enough';
-      if (reply === 'skip') {
-        if (!required) return this.skip(key);
-        const instead = source === 'you' ? await this.withoutAnswer(key) : undefined;
-        if (instead) return instead;
-        ui.say(source === 'estimate' ? 'Even a rough number helps. I cannot do the sums without one.'
-          : whyNeeded(key));
-      }
+      const allowed = isShown(read.fact) ? await this.mayShow(read.fact.text) : 'yes';
+      if (allowed === 'yes') return read.fact;
+      if (allowed !== 'no') return allowed;
     }
   }
 
@@ -353,10 +429,14 @@ class Intake {
     if (choice === 'enough') return 'enough';
     const code = choice === 'skip' ? undefined : codes[choice];
     if (code === undefined) return this.skip(key);
+    await this.remember(this.chosen(key, code));
+    return 'answered';
+  }
+
+  private chosen(key: CoreKey, code: string): Fact {
     const read = readAnswer(key, code, this.state.facts);
     if (!read.ok) throw new Error(read.reason);
-    await this.remember(read.fact);
-    return 'answered';
+    return read.fact;
   }
 
   /** A choice that cannot be skipped. A skip gets the reason, and the question again. */

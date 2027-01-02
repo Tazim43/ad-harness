@@ -1,0 +1,204 @@
+#!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import type { Deps } from './deps.js';
+import { getFact } from './facts.js';
+import { runFlow } from './flow.js';
+import { BadOutputError, ProviderError, type ModelProvider } from './models/types.js';
+import { oneLine } from './output/text.js';
+import { PhotoError } from './photo.js';
+import { PlaybookError } from './playbooks.js';
+import { findModel, findPlaybooks, showNoticeOnce } from './setup.js';
+import { filePlanStore, PlanError, type PlanState, type PlanStore } from './state.js';
+import { askProblem, fixImage } from './steps/fix-image.js';
+import { StoppedError, TerminalUi, type Ui } from './ui.js';
+
+const HELP = `Ad Expert plans Facebook and Instagram ads with you.
+
+  ad-expert new                     Start a plan
+  ad-expert resume <plan>           Continue a plan
+  ad-expert fix-image <plan> <ad>   Get a better image prompt for one ad
+  ad-expert help                    Show this help
+
+Press Ctrl-C to stop at any time. Your answers are saved.
+Plans are kept in the folder "plans" inside the folder you are in.`;
+
+/** Errors whose message is written for the owner and repeats nothing from outside. */
+const FOR_OWNER = [StoppedError, ProviderError, BadOutputError, PlanError, PhotoError, PlaybookError];
+
+/** Runs one command and gives the exit code. */
+export async function main(argv: string[], deps: Partial<Deps> = {}): Promise<number> {
+  const ui = deps.ui ?? new TerminalUi();
+  const close = () => { if (ui instanceof TerminalUi) ui.close(); };
+  const stop = new AbortController();
+  // While a question is open, the terminal itself notices Ctrl-C. This is for all other moments.
+  const onInterrupt = () => {
+    stop.abort(new StoppedError());
+    close();
+  };
+  process.once('SIGINT', onInterrupt);
+  const session = new Session(ui, deps, stop.signal);
+  try {
+    return await session.run(argv);
+  } catch (error) {
+    return session.report(error);
+  } finally {
+    process.off('SIGINT', onInterrupt);
+    close();
+  }
+}
+
+class Session {
+  private readonly store: PlanStore;
+  /** The plan that is open, for the message after a stop. */
+  private plan: string | undefined;
+
+  constructor(
+    private readonly ui: Ui, private readonly given: Partial<Deps>, private readonly signal: AbortSignal,
+  ) {
+    this.store = given.store ?? filePlanStore(join(process.cwd(), 'plans'));
+  }
+
+  async run(argv: string[]): Promise<number> {
+    const { ui } = this;
+    let positionals: string[];
+    try {
+      const args = parseArgs({
+        args: argv, allowPositionals: true, options: { help: { type: 'boolean', short: 'h' } },
+      });
+      positionals = args.values.help ? ['help'] : args.positionals;
+    } catch {
+      ui.say(`I do not know this option: ${oneLine(argv.join(' '))}\n\n${HELP}`);
+      return 1;
+    }
+    const [command = 'help', plan, ad, ...problem] = positionals;
+    switch (command) {
+      case 'help':
+        ui.say(HELP);
+        return 0;
+      case 'new': return this.start();
+      case 'resume': return this.resume(plan);
+      case 'fix-image': return this.fixImage(plan, ad, problem.join(' ').trim());
+      default:
+        ui.say(`There is no command "${oneLine(command)}".\n\n${HELP}`);
+        return 1;
+    }
+  }
+
+  report(error: unknown): number {
+    const { ui, plan } = this;
+    const known = FOR_OWNER.some((type) => error instanceof type);
+    ui.say(`\n${known ? (error as Error).message : 'Something went wrong that this tool did not expect.'}`);
+    if (plan) {
+      ui.say(`Your work is saved in ${this.store.dir(plan)}\nTo continue, type: ad-expert resume ${plan}`);
+    }
+    return error instanceof StoppedError ? 130 : 1;
+  }
+
+  private async start(): Promise<number> {
+    const deps = await this.deps();
+    if (await this.signInMissing(deps.model)) return 1;
+    await showNoticeOnce(this.ui);
+    const state = await this.store.create(deps.now());
+    this.plan = state.id;
+    await runFlow(state, this.stoppable(deps));
+    return 0;
+  }
+
+  private async resume(id: string | undefined): Promise<number> {
+    const state = await this.open(id);
+    if (!state) return 1;
+    const deps = await this.deps();
+    if (state.step !== 'done' && await this.signInMissing(deps.model)) return 1;
+    await runFlow(state, this.stoppable(deps));
+    return 0;
+  }
+
+  private async fixImage(id: string | undefined, adId: string | undefined, told: string): Promise<number> {
+    const { ui } = this;
+    const state = await this.open(id);
+    if (!state) return 1;
+    const { ads = [] } = state;
+    const ad = ads.find((one) => one.id === adId);
+    if (!ad) {
+      const wrong = adId === undefined ? 'Please name the ad.' : `This plan has no ad "${oneLine(adId)}".`;
+      ui.say(ads.length === 0
+        ? `This plan has no ads yet. To continue it, type: ad-expert resume ${state.id}`
+        : [`${wrong} It has these ads:`,
+          ...ads.map((one) => `  ${one.id}  ${oneLine(one.angle)}`),
+          `For example: ad-expert fix-image ${state.id} ${ads[0]!.id}`].join('\n'));
+      return 1;
+    }
+    const deps = await this.deps();
+    if (await this.signInMissing(deps.model)) return 1;
+    await fixImage(state, this.stoppable(deps), ad.id, told || await askProblem(deps, ad));
+    return 0;
+  }
+
+  /** Opens a plan from the list, so that no typed path ever reaches the disk. */
+  private async open(id: string | undefined): Promise<PlanState | undefined> {
+    const { ui, store } = this;
+    const ids = await store.list();
+    if (id === undefined || !ids.includes(id)) {
+      const wrong = id === undefined ? 'Please name the plan.' : `There is no plan "${oneLine(id)}" here.`;
+      ui.say(ids.length === 0 ? `${wrong} There are no plans in this folder. To start one, type: ad-expert new`
+        : [`${wrong} These are your plans:`, ...await Promise.all(ids.map((one) => this.describe(one)))].join('\n'));
+      return undefined;
+    }
+    const state = await store.load(id);
+    this.plan = id;
+    return state;
+  }
+
+  private async describe(id: string): Promise<string> {
+    const about = await this.store.load(id).then(
+      ({ facts, idea }) => getFact(facts, 'product')?.text || idea || 'nothing in it yet',
+      () => 'cannot be opened');
+    return `  ${id}  ${oneLine(about).slice(0, 60)}`;
+  }
+
+  private async deps(): Promise<Deps> {
+    const { given, ui, store } = this;
+    return {
+      ui, store, now: given.now ?? (() => new Date()),
+      playbooks: given.playbooks ?? await findPlaybooks(),
+      model: given.model ?? await findModel(),
+    };
+  }
+
+  /** Says so before the owner has answered anything, if it can be known without the network. */
+  private async signInMissing(model: ModelProvider): Promise<boolean> {
+    const problem = await model.signInProblem?.();
+    if (problem) this.ui.say(problem);
+    return problem !== undefined;
+  }
+
+  /** With requests that end at once on Ctrl-C, so that the steps stop where their work is saved. */
+  private stoppable(deps: Deps): Deps {
+    const { signal } = this;
+    const { model } = deps;
+    return {
+      ...deps,
+      model: {
+        name: model.name,
+        generate: async (req) => {
+          signal.throwIfAborted();
+          const stopped = Promise.withResolvers<never>();
+          const onStop = () => stopped.reject(signal.reason);
+          signal.addEventListener('abort', onStop, { once: true });
+          try {
+            return await Promise.race([model.generate({ ...req, signal }), stopped.promise]);
+          } finally {
+            signal.removeEventListener('abort', onStop);
+          }
+        },
+      },
+    };
+  }
+}
+
+// npm starts the command through a link, so both paths are resolved first.
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+  process.exitCode = await main(process.argv.slice(2));
+}

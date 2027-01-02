@@ -12,12 +12,16 @@ export interface ModelRequest<T> {
   prompt: string;
   schema: z.ZodType<T>;
   images?: ImageInput[];
+  /** Aborted when the user stops the program. */
+  signal?: AbortSignal;
 }
 
 export interface ModelProvider {
   name: string;
   /** Returns the raw answer. Use askModel, which checks it against the schema. */
   generate<T>(req: ModelRequest<T>): Promise<unknown>;
+  /** What to tell a user who is not signed in, as far as that is known without the network. */
+  signInProblem?(): Promise<string | undefined>;
 }
 
 /** The model answered, but the answer cannot be used. Asking again may help. */

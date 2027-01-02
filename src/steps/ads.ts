@@ -78,13 +78,13 @@ function choiceFor(state: PlanState, stage: StageName) {
   return campaign;
 }
 
-async function photoOf(deps: Deps, state: PlanState): Promise<ImageInput> {
+export async function photoOf(deps: Deps, state: PlanState): Promise<ImageInput> {
   const name = getFact(state.facts, 'photo')?.text;
   if (!name) throw new Error('An answer is missing: photo.');
   return (await loadPhoto(join(deps.store.dir(state.id), name))).image;
 }
 
-const photoDetails = ({ facts }: PlanState) => photoDetailsBlock(facts,
+export const photoDetails = ({ facts }: PlanState) => photoDetailsBlock(facts,
   'They may guide the scene only. They are not for the ad text:');
 
 /** What every ad must keep to, whether it is new or rewritten. */

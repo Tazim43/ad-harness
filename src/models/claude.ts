@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { loadConfig } from '@anthropic-ai/sdk/core/credentials';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { BadOutputError, ProviderError, type ModelProvider, type ModelRequest } from './types.js';
 
@@ -9,6 +10,7 @@ export interface ClaudeClient {
   messages: {
     parse(
       params: Anthropic.MessageCreateParamsNonStreaming,
+      options?: { signal?: AbortSignal },
     ): PromiseLike<{ stop_reason: Anthropic.StopReason | null; parsed_output: unknown }>;
   };
 }
@@ -54,7 +56,7 @@ export class ClaudeModel implements ModelProvider {
         system: req.system,
         messages: [{ role: 'user', content: [...images, { type: 'text', text: req.prompt }] }],
         output_config: { effort: this.settings.effort, format },
-      });
+      }, { signal: req.signal });
     } catch (error) {
       if (unreadable) throw new BadOutputError('the answer was cut off or was not valid JSON');
       throw explain(error);
@@ -65,6 +67,18 @@ export class ClaudeModel implements ModelProvider {
     }
     if (reply.parsed_output == null) throw new BadOutputError('the answer was empty');
     return reply.parsed_output;
+  }
+
+  async signInProblem(): Promise<string | undefined> {
+    // A header set by hand may hold a sign-in of its own.
+    if (['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS']
+      .some((name) => process.env[name]?.trim())) return undefined;
+    try {
+      // Only says which kind of sign-in is set up. It does not read the secret itself.
+      return await loadConfig() ? undefined : SIGN_IN;
+    } catch {
+      return undefined;
+    }
   }
 
   private connect(): ClaudeClient {

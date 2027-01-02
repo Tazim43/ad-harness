@@ -119,6 +119,19 @@ describe('ClaudeModel', () => {
     for (const key of ['thinking', 'temperature', 'top_p']) expect(sent).not.toHaveProperty(key);
   });
 
+  it('passes on the signal that ends a request', async () => {
+    const { signal } = new AbortController();
+    let options: unknown;
+    const model = new ClaudeModel({ model: 'm', effort: 'medium' }, () => ({ messages: {
+      parse: async (_params, given) => {
+        options = given;
+        return { stop_reason: 'end_turn', parsed_output: good };
+      },
+    } }));
+    await model.generate({ ...req, signal });
+    expect(options).toEqual({ signal });
+  });
+
   it.each(['refusal', 'max_tokens', 'schema_enforcement_failed'] as const)(
     'treats stop reason %s as bad output', async (stop_reason) => {
       await expect(replying({ stop_reason, parsed_output: good }).generate(req)).rejects.toThrow(BadOutputError);

@@ -1,7 +1,8 @@
 import { randomInt } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { CORE_KEYS } from './facts.js';
 import { loadPhoto } from './photo.js';
 import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
@@ -139,8 +140,12 @@ export const PlanStateSchema = z.strictObject({
   photoChecked: z.boolean().optional(),
   /** Core keys and extra questions the user chose not to answer. */
   skipped: z.array(z.string()).optional(),
+  /** Answers to ask for again, because a changed answer made the old ones wrong. */
+  askAgain: z.array(z.enum(CORE_KEYS)).optional(),
   review: ReviewSchema.optional(),
   strategy: StrategySchema.optional(),
+  /** What the user wants changed in the strategy, until the new strategy is there. */
+  strategyChange: z.string().optional(),
   /** When the user approved the strategy. No ad is written before that. */
   approvedAt: z.iso.datetime().optional(),
   ads: z.array(AdSchema).optional(),
@@ -160,6 +165,11 @@ export interface PlanStore {
   save(s: PlanState): Promise<void>;
   load(id: string): Promise<PlanState>;
   dir(id: string): string;
+  /** The names of all saved plans, oldest first. */
+  list(): Promise<string[]>;
+  /** Where the finished plan is, or will be. */
+  planFile(id: string): string;
+  writePlan(id: string, markdown: string): Promise<void>;
   /**
    * Copies the photo into the plan folder and gives the name of the copy. `sourcePath` may be what
    * the user typed or the path from loadPhoto. Throws PhotoError or PlanError.
@@ -270,5 +280,22 @@ export function filePlanStore(root: string): PlanStore {
     return name;
   }
 
-  return { create, save, load, dir, attachPhoto };
+  async function list(): Promise<string[]> {
+    try {
+      const entries = await readdir(root, { withFileTypes: true });
+      // A link could lead out of root, so only real folders count.
+      return entries.filter((entry) => entry.isDirectory() && ID.test(entry.name))
+        .map(({ name }) => name).sort();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  const planFile = (id: string) => join(dir(id), 'plan.md');
+
+  return {
+    create, save, load, dir, attachPhoto, list, planFile,
+    writePlan: (id, markdown) => writeAtomic(planFile(id), markdown),
+  };
 }

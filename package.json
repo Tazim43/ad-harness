@@ -8,6 +8,11 @@
   "bin": {
     "ad-expert": "dist/cli.js"
   },
+  "files": [
+    "dist",
+    "playbooks",
+    "ad-expert.config.json"
+  ],
   "scripts": {
     "dev": "tsx src/cli.ts",
     "build": "tsc -p tsconfig.build.json",
