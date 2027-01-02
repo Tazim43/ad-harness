@@ -153,6 +153,9 @@ function readSearch(reply: Anthropic.Message, maxSearches: number): SearchResult
   /** The searches asked for, without those that the limit refused. */
   const requests = new Set<string>();
   let failure: string | undefined;
+  let limitReached: string | undefined;
+  /** At least one search ran, even if it found nothing. */
+  let worked = false;
   const blocks: Anthropic.TextBlock[] = [];
   const sources = new Map<string, SearchResult['sources'][number]>();
   for (const block of reply.content) {
@@ -167,16 +170,24 @@ function readSearch(reply: Anthropic.Message, maxSearches: number): SearchResult
     if (block.type === 'server_tool_use' && block.name === 'web_search') requests.add(block.id);
     if (block.type !== 'web_search_tool_result') continue;
     if (!Array.isArray(block.content)) {
-      failure ??= block.content.error_code;
-      if (block.content.error_code === 'max_uses_exceeded') requests.delete(block.tool_use_id);
+      const code = block.content.error_code;
+      if (code === 'max_uses_exceeded') {
+        limitReached = code;
+        requests.delete(block.tool_use_id);
+      } else {
+        failure ??= code;
+      }
       continue;
     }
+    worked = true;
     for (const { title, url } of block.content) {
       const key = linkKey(url);
       if (key && !sources.has(key)) sources.set(key, { title: shortTitle(title), url });
     }
   }
   text = text.trim();
+  // Reaching the limit after a search that worked is how the limit should work, not a problem.
+  if (!worked) failure ??= limitReached;
 
   if (!text) {
     if (cutOff) throw new BadOutputError(`the model stopped early (${stop})`);

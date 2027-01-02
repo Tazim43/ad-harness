@@ -41,7 +41,7 @@ export interface SearchResult {
   searchesUsed: number;
   /** False when the answer was cut short or has no text. The rest is never fetched. */
   complete: boolean;
-  /** One sentence for the user, when at least one search failed. */
+  /** One sentence for the user, when a search failed. Reaching maxSearches after one that worked is no failure. */
   problem?: string;
 }
 

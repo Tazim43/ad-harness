@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 import { afterEach, describe, expect, test } from 'vitest';
 import { publicFacts, type Fact } from '../src/facts.js';
 import { runFlow } from '../src/flow.js';
+import { ClaudeModel } from '../src/models/claude.js';
 import {
   BadOutputError, ProviderError, RequestRefusedError, SearchUnavailableError, type SearchResult,
 } from '../src/models/types.js';
@@ -432,6 +433,30 @@ describe('what the owner reads about failures', () => {
     else expect(end).not.toMatch(/web research/i);
     expect(state.research!.failedTopics.length > 0).toBe(state.research!.problems.length > 0);
   });
+});
+
+test('plan.md does not call the research unfinished when a search only reached its limit', async () => {
+  const plan = await planAt();
+  const { deps, model } = plan.deps([APPROVE], { ...replies(), ...answers() });
+  const reply = { stop_reason: 'end_turn', usage: { server_tool_use: { web_search_requests: 1 } }, content: [
+    { type: 'server_tool_use', id: 'a', name: 'web_search' },
+    { type: 'web_search_tool_result', tool_use_id: 'a', content: [{ url: PAGE, title: 'Bag guide' }] },
+    { type: 'server_tool_use', id: 'b', name: 'web_search' },
+    { type: 'web_search_tool_result', tool_use_id: 'b', content: { error_code: 'max_uses_exceeded' } },
+    { type: 'text', text: 'Buyers ask if a laptop fits.', citations: [{ type: 'web_search_result_location', url: PAGE }] },
+  ] };
+  // The real reading of a reply, with a stand-in for the network.
+  const claude = new ClaudeModel({ model: 'm', effort: 'medium' }, () => ({ messages: {
+    parse: async () => { throw new Error('not used'); }, create: async () => reply as never,
+  } }));
+  const done = await runFlow(plan.state, { ...deps, model: {
+    name: 'mixed', generate: (req) => model.generate(req), search: (req) => claude.search(req),
+  } });
+  expect(done.research).toMatchObject({ searchesUsed: 5, failedTopics: [], problems: [] });
+  expect(done.research!.findings).toHaveLength(5);
+  const text = await plan.store.readPlan(done.id);
+  expect(text).toContain('## What was not done');
+  expect(text).not.toMatch(/could not be finished|web research/i);
 });
 
 describe('a request that was refused before any search', () => {

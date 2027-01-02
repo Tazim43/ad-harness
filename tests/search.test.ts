@@ -343,17 +343,34 @@ describe('ClaudeModel.search errors', () => {
 
   it('says so when some searches failed, and keeps what was found', async () => {
     await expect(search(message([
-      asked('a'), found('a', page(TEAPOTS)), asked('b'), failed('b', 'max_uses_exceeded'),
+      asked('a'), found('a', page(TEAPOTS)), asked('b'), failed('b', 'unavailable'),
       text('Buyers ask about leaks.', [cite(TEAPOTS)]),
     ]))).resolves.toEqual({
       text: 'Buyers ask about leaks.',
       sources: [{ title: 'A page', url: TEAPOTS }],
       passages: [{ text: 'Buyers ask about leaks.', urls: [TEAPOTS] }],
-      // The second one was refused, so it is not a search.
-      searchesUsed: 1,
+      searchesUsed: 2,
       complete: true,
-      problem: 'The web search limit was reached.',
+      problem: 'Web search was not working.',
     });
+  });
+
+  it('does not call it a problem that the limit was reached after a search that worked', async () => {
+    const over = [asked('z'), failed('z', 'max_uses_exceeded'), text('Buyers ask about leaks.', [cite(TEAPOTS)])];
+    const result = await search(message([asked('a'), found('a', page(TEAPOTS)), ...over]));
+    expect(result).toMatchObject({ searchesUsed: 1, complete: true, passages: [{ urls: [TEAPOTS] }] });
+    expect(result).not.toHaveProperty('problem');
+    // A search without any result worked too.
+    expect(await search(message([asked('a'), found('a'), ...over]))).not.toHaveProperty('problem');
+  });
+
+  it('names another error beside the limit, in either order, and the limit when nothing worked', async () => {
+    const [limit, down] = [[asked('a'), failed('a', 'max_uses_exceeded')], [asked('b'), failed('b', 'unavailable')]];
+    const worked = [asked('c'), found('c', page(TEAPOTS))];
+    for (const content of [[...limit, ...down], [...down, ...limit], [...worked, ...limit, ...down]]) {
+      expect((await search(message([...content, text('Leaks.')]))).problem).toBe('Web search was not working.');
+    }
+    expect((await search(message([...limit, text('Leaks.')]))).problem).toBe('The web search limit was reached.');
   });
 
   it('keeps the sources when a search failed and there is no text, but not as complete', async () => {
