@@ -7,6 +7,7 @@ import { getFact } from '../src/facts.js';
 import { runFlow } from '../src/flow.js';
 import { FIXED_IMAGE_TEXT } from '../src/image-prompt.js';
 import { BadOutputError, ProviderError } from '../src/models/types.js';
+import { runResearch } from '../src/research.js';
 import type { PlanState } from '../src/state.js';
 import { changeFact } from '../src/steps/change-fact.js';
 import { fixImage } from '../src/steps/fix-image.js';
@@ -31,7 +32,7 @@ const at = (key: string, facts = FACTS) => facts.findIndex((fact) => fact.key ==
 /** Open answers stand after the given ones. FACTS leaves the goal and past spending open. */
 const openAt = (index: number, facts = FACTS) => facts.length + index;
 const extraFact = (key: string, text: string) =>
-  ({ key, label: `Question ${key}?`, text, source: 'you' as const });
+  ({ key, label: 'What else is good to know?', text, source: 'you' as const });
 const numbersOf = (facts = FACTS) => calculateNumbers(facts, playbooks) as Numbers;
 const twice = () => {
   const one = replies();
@@ -274,6 +275,69 @@ describe('changing a fact', () => {
   });
 });
 
+describe('changing who pays for delivery', () => {
+  const searched = { 'search-competitors': [{}], 'search-worries': [{}], 'search-events': [{}],
+    'search-ad_costs': [{}], 'search-product': [{}] };
+
+  test.each([['60', '$60.00'], ['skip', undefined]])(
+    'to the customer: the old cost is gone, and the charge is asked (%s)', async (typed, text) => {
+      const plan = await planAt({ ...oldWork(), step: 'approval' });
+      const changed = await changeFact(plan.state, plan.deps([at('deliveryPaidBy'), 0]).deps);
+      expect(getFact(changed.facts, 'deliveryCost')).toBeUndefined();
+      const { deps, ui, model } = plan.deps([typed, APPROVE],
+        { ...replies(), 'research-question': [{ question: 'Which size fits?' }] }, searched);
+      const done = await runFlow({ ...changed, intakeDone: true }, deps);
+      expect(ui.asked[0]).toContain('What do you charge the customer for delivery?');
+      expect(getFact(done.facts, 'deliveryCost')?.text).toBe(text);
+      await runResearch({ ...done, research: undefined }, deps);
+      expect(model.searches.length).toBeGreaterThan(3);
+      const sent = [...model.calls, ...model.searches].map(({ prompt }) => prompt);
+      for (const prompt of sent) expect(prompt).not.toContain('$80.00');
+      expect(sent.some((prompt) => prompt.includes('Delivery charge the customer pays'))).toBe(text !== undefined);
+    });
+
+  test('to the shop: the old charge is not used as its cost', async () => {
+    const facts = factsWith({ deliveryPaidBy: { text: 'customer' }, deliveryCost: { text: '$60.00', value: 6000 } });
+    const plan = await planAt({ facts, ...oldWork(), step: 'approval' });
+    const { deps, ui, model } = plan.deps([CHANGE_FACT, at('deliveryPaidBy'), 1, '80', APPROVE], replies());
+    const done = await runFlow(plan.state, deps);
+    expect(ui.asked.join('\n')).toContain('What does it cost to deliver one order?');
+    expect(done.strategy!.numbers.breakEven).toBe(38000);
+    for (const { prompt } of model.calls) expect(prompt).not.toContain('$60.00');
+  });
+});
+
+describe('a number in a question', () => {
+  const asked = (label: string) => [...FACTS, { key: 'extra:1', label, text: 'Real leather', source: 'you' as const }];
+
+  test('that is private reaches no search and no request for the ads, also in an older plan', async () => {
+    const plan = await planAt({ facts: asked('You spend 450 on each bag. What makes it special?'), step: 'research' });
+    const { deps, model } = plan.deps([APPROVE],
+      { ...replies(), 'research-question': [{ question: 'Which size fits?' }] },
+      { 'search-competitors': [{}], 'search-worries': [{}], 'search-events': [{}], 'search-ad_costs': [{}],
+        'search-product': [{}] });
+    await runFlow(plan.state, deps);
+    expect(model.searches).toHaveLength(5);
+    for (const { prompt } of [...model.calls.filter(({ label }) => label !== 'review'), ...model.searches]) {
+      expect(prompt).not.toMatch(/450|Real leather/);
+    }
+  });
+
+  test('that is the old price leads to a new question after a price change', async () => {
+    const facts = asked('Why do people pay 1000 for it?');
+    for (const [answers, text] of [[[0], 'Real leather'], [[1, 'Full-grain leather'], 'Full-grain leather']] as const) {
+      const plan = await planAt({ facts });
+      const { deps, ui, model } = plan.deps([CHANGE_FACT, at('price'), '1200', ...answers, APPROVE], twice());
+      const done = await runFlow(plan.state, deps);
+      expect(ui.asked.join('\n')).toMatch(/price or currency is new.*Why do people pay 1000/);
+      expect(getFact(done.facts, 'extra:1')?.text).toBe(text);
+      // The old price stands in the question, so the answer cannot be sent with it.
+      expect(ui.text).toContain('That answer now stays out of the ads');
+      expect(model.calls.find(({ label }) => label === 'ads')!.prompt).not.toMatch(/pay 1000/);
+    }
+  });
+});
+
 describe('answers that are still open', () => {
   test('a skipped goal can be changed at approval', async () => {
     const plan = await planAt({ ...oldWork(), step: 'approval', skipped: ['goal', 'Who sews it?'] });
@@ -308,7 +372,7 @@ describe('answers that are still open', () => {
     const choose = ui.choose.bind(ui);
     ui.choose = (question, options) => { menu = options; return choose(question, options); };
     expect(await changeFact(plan.state, deps)).toBe(plan.state);
-    expect(menu.slice(facts.length)).toEqual(['Delivery cost: not answered',
+    expect(menu.slice(facts.length)).toEqual(['Delivery charge the customer pays: not answered',
       'Returned products can be sold again: not answered, the plan assumes they can',
       'Goal: not answered, the plan aims for orders', 'None of them']);
   });

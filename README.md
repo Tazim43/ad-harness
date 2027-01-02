@@ -163,7 +163,7 @@ Meta changes its rules and screen names. Check them in Meta's own help pages bef
 
 Your answers, including costs and budget, and your product photo are sent to the AI provider that writes the plan. The provider may keep them for up to 30 days. Check your provider's terms, and do not type anything you would not want to send, such as a customer's name or phone number.
 
-The tool also asks the provider to search the web. Those requests hold only the answers that your ads may show, such as the product, the price, the places you sell to and a delivery charge that the customer pays. They never hold your own costs, budget, past results or photo. Words from them can end up in a search engine.
+The tool also asks the provider to search the web. Those requests hold only the answers that your ads may show, such as the product, the price, the places you sell to and a delivery charge that the customer pays. They never hold your own costs, budget, past results or photo. If the AI's question itself names such a number, your answer to it is kept out as well. Words from them can end up in a search engine.
 
 The tool does not publish anything and does not connect to your Meta account.
 

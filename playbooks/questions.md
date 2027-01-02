@@ -18,7 +18,7 @@ Ask 1 to 3 at a time, never more. Put questions that are easy to answer first. S
 
 - One thing per question, in everyday words, in the owner's language. No ad terms such as "target audience" or "USP".
 - Ask about real events, not opinions. "Who were your last three buyers?" beats "Who is your target customer?"
-- Use what the owner already said. Name the product. Never ask something already answered or clear from the photo.
+- Use what the owner already said. Name the product. Never ask something already answered or clear from the photo. Leave the owner's costs, budget and results out of the wording.
 - Give two or three example answers when the owner may not know what you mean. Do not hint at which one is right.
 - Say in one line what the answer will change: "This decides whether the ads talk to the person who uses it or the person who pays."
 - "I don't know" is a useful answer. Move on, and do not fill the gap with a guess.

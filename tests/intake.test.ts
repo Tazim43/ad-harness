@@ -200,8 +200,9 @@ describe('a turn', () => {
       questions: [turn(q('deliveryCost'), q('currency', 'Which money?')), DONE],
     }, { facts: without('currency', 'deliveryCost', 'deliveryPaidBy') });
     expect(ui.asked.map((question) => question.split('\n')[0]))
-      .toEqual(['Which money?', 'Who pays for delivery?', 'Ask deliveryCost?']);
+      .toEqual(['Which money?', 'Who pays for delivery?', 'What do you charge the customer for delivery?']);
     expect(get('deliveryPaidBy')?.text).toBe('customer');
+    expect(get('deliveryCost')).toMatchObject({ value: 6000, label: 'Delivery charge the customer pays' });
   });
 
   test('gives the model the facts, the gaps, the settings and the playbooks', async () => {
@@ -266,6 +267,44 @@ describe('answers', () => {
     const facts = [...without('deliveryCost', 'deliveryPaidBy'), fact('deliveryPaidBy', 'customer')];
     const { get } = await finished(['skip'], { questions: [turn(q('deliveryCost')), DONE] }, { facts });
     expect(get('deliveryCost')).toBeUndefined();
+  });
+
+  test.each([['customer', 'What do you charge the customer for delivery?', 'Delivery charge the customer pays'],
+    ['seller', 'What does it cost to deliver one order?', 'Delivery cost']])(
+    'the question about the delivery amount follows the payer: %s', async (payer, question, label) => {
+      const facts = without('deliveryCost', 'deliveryPaidBy');
+      // The payer is found out in the same turn, and then known from the start.
+      const late = await finished([payer === 'customer' ? 0 : 1, '60'],
+        { questions: [turn(q('deliveryCost', 'Delivery?')), DONE] }, { facts });
+      expect(late.ui.asked.at(-1)).toContain(question);
+      expect(late.get('deliveryCost')).toMatchObject({ label, value: 6000 });
+      if (payer === 'seller') return;
+      const known = await finished(['60'], { questions: [turn(q('deliveryCost', 'What does it cost you?')), DONE] },
+        { facts: [...facts, fact('deliveryPaidBy', payer)] });
+      expect(known.ui.asked[0]).toContain(question);
+      expect(known.ui.said.join()).not.toContain('What does it cost you?');
+      expect(known.model.calls[0]!.prompt).toContain(`- deliveryCost: ${label}.`);
+    });
+
+  test('a delivery amount from the first message waits until the payer is known', async () => {
+    const { get, ui } = await finished(['bags, delivery costs me 80', 'all', 0, '60'], {
+      idea: [{ facts: [found('deliveryCost', '80', '80'), found('product', 'x', 'bags')] }],
+      questions: [turn(q('deliveryCost')), DONE],
+    }, { idea: '', ideaRead: false, facts: without('deliveryCost', 'deliveryPaidBy', 'product') });
+    expect(ui.said.join()).not.toContain('$80.00');
+    expect(get('deliveryCost')).toMatchObject({ value: 6000 });
+    // Saved by an older version, before the payer was known.
+    const old = await finished([0, '60'], { questions: [turn(q('deliveryPaidBy')), DONE] },
+      { facts: without('deliveryPaidBy') });
+    expect(old.get('deliveryCost')).toMatchObject({ value: 6000 });
+  });
+
+  test('a wrong payer in the first message takes the delivery amount with it', async () => {
+    const { get } = await finished(['bags, I charge 80 for delivery', '1, 3', 1, '70'], {
+      idea: [{ facts: [found('product', 'x', 'bags'), found('deliveryPaidBy', 'customer', 'charge'),
+        found('deliveryCost', '80', '80')] }], questions: [turn(q('deliveryCost')), DONE],
+    }, { idea: '', ideaRead: false, facts: without('deliveryCost', 'deliveryPaidBy', 'product') });
+    expect(get('deliveryCost')).toMatchObject({ value: 7000, label: 'Delivery cost' });
   });
 
   test('uses the assumed return rate only after the user agrees', async () => {
@@ -502,6 +541,28 @@ describe('numbers in text that ads may show', () => {
     expect(ui.asked[0]).toContain(checks === 0 ? 'bag 15' : 'Mirpur 10');
     expect(publicFacts(state.facts).map((f) => f.text))
       .toEqual(expect.arrayContaining(['bag 15', 'Mirpur 10', '10% off']));
+  });
+
+  test.each(['You spend 450 on each bag. What makes it special?', 'প্রতি ব্যাগে ৪৫০ খরচ। বিশেষ কী?',
+    'You spend four hundred fifty on each. Why?', 'প্রতিটায় সাড়ে চারশো খরচ। কেন?', 'Of 5,000 for ads, who should see them?'])(
+    'an answer to the question "%s" stays private', async (question) => {
+      const { state, ui } = await finished(['Real leather'],
+        { questions: [turn(q('extra', question, true)), DONE] }, { facts: FULL });
+      expect(ui.asked).toEqual([question]);
+      expect(getFact(state.facts, 'extra:1')).toMatchObject({ text: 'Real leather', private: true });
+    });
+
+  test.each(['Why do people pay 1,000 for it?', 'দাম ১০০০ টাকা কেন?', 'Why do people pay 1 thousand for it?'])(
+    'an answer to "%s" may be used, because the number is public', async (question) => {
+      const { state, ui } = await finished(['Real leather'],
+        { questions: [turn(q('extra', question, true)), DONE] }, { facts: FULL });
+      expect(ui.asked[0]).toContain('may be used in the ads');
+      expect(publicFacts(state.facts).map(({ text }) => text)).toContain('Real leather');
+    });
+
+  test('the model is told to keep the figures of the owner out of every question', async () => {
+    const { model } = await finished([], { questions: [DONE] }, { facts: FULL });
+    expect(model.calls[0]!.prompt).toMatch(/Never write one of the owner's private figures[^.]*budget[^.]* into any question/);
   });
 
   test.each(['skip', 'enough'])('%s at the check keeps a typed answer, but private', async (word) => {

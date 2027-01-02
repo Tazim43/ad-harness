@@ -87,6 +87,8 @@ Every fact is stored with its source: **you**, **calculated**, **estimate**, **s
 - Ads and captions may make product or offer claims only from **you** facts.
 - Details seen in the photo, such as colour, guide image prompts. They appear in ad text only after the user confirms them.
 - Web facts can shape strategy. They never become claims about the product.
+- The delivery amount is the shop's private cost, or the public charge when the customer pays. It is read only once the payer is known, and asked again when the payer changes.
+- An extra answer is sent with its question. If the question holds a number that no public fact gives, the answer stays private, also in older plans.
 
 ## Maths (code only)
 

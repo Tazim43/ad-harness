@@ -8,7 +8,7 @@ import { problemsBlock } from '../src/steps/prompt-parts.js';
 import type { Stage } from '../src/structure.js';
 
 const fact = (key: string, text: string, more: Partial<Fact> = {}): Fact =>
-  ({ key, label: key, text, source: 'you', ...more });
+  ({ key, label: key.replace(/:\d+$/, ''), text, source: 'you', ...more });
 const FACTS = [
   fact('product', 'Leather bag'), fact('currency', 'BDT'),
   fact('price', 'BDT 1,000.00', { value: 100000 }),
