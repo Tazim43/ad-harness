@@ -1,0 +1,26 @@
+{
+  "sample": true,
+  "note": "Made up for testing. The shop and the product do not exist.",
+  "idea": "I sell a folding aluminium phone stand for desks. It costs 18 dollars. I want more website orders.",
+  "toldAtStart": ["product", "currency", "price"],
+  "facts": {
+    "product": "Folding aluminium phone stand",
+    "currency": "USD",
+    "price": "18",
+    "productCost": "6",
+    "budget": "450",
+    "deliveryCost": "4",
+    "deliveryPaidBy": "customer",
+    "returnRate": "10%",
+    "returnCost": "5",
+    "resalable": "yes",
+    "goal": "orders",
+    "location": "Texas",
+    "channel": "website",
+    "adLanguage": "english"
+  },
+  "details": [
+    { "about": "How it adjusts", "text": "The angle can be changed and it folds flat", "ads": true },
+    { "about": "Who bought last", "text": "People who take video calls at a desk", "ads": false }
+  ]
+}
