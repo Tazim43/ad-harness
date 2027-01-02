@@ -46,6 +46,7 @@ export async function main(argv: string[], deps: Partial<Deps> = {}): Promise<nu
     return session.report(error);
   } finally {
     process.off('SIGINT', onInterrupt);
+    await session.release();
     close();
   }
 }
@@ -54,6 +55,8 @@ class Session {
   readonly store: PlanStore;
   /** The plan that is open, for the message after a stop. */
   private plan: string | undefined;
+  /** Lets other windows open the plan again. */
+  release: () => Promise<void> = async () => {};
 
   constructor(
     readonly ui: Ui, private readonly given: Partial<Deps>, private readonly signal: AbortSignal,
@@ -103,6 +106,7 @@ class Session {
     await showNoticeOnce(this.ui);
     const state = await this.store.create(deps.now());
     this.plan = state.id;
+    this.release = await this.store.lock(state.id);
     await runFlow(state, this.stoppable(deps));
     return 0;
   }
@@ -152,6 +156,8 @@ class Session {
         : [`${wrong} These are your plans:`, ...await Promise.all(ids.map((one) => this.describe(one)))].join('\n'));
       return undefined;
     }
+    // Before reading, so that no other window can change the plan after that.
+    this.release = await store.lock(id);
     const state = await store.load(id);
     this.plan = id;
     return state;

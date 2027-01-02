@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { loadConfig } from '@anthropic-ai/sdk/core/credentials';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import {
-  BadOutputError, checkMaxSearches, ProviderError, SearchUnavailableError,
+  BadOutputError, checkMaxSearches, ProviderError, RequestRefusedError, SearchUnavailableError,
   type ModelProvider, type ModelRequest, type SearchRequest, type SearchResult,
 } from './types.js';
 import { visibleLine } from '../output/text.js';
@@ -97,6 +97,7 @@ export class ClaudeModel implements ModelProvider {
         tools: [{
           type: 'web_search_20260318',
           name: 'web_search',
+          // Nothing here can stop a running request, so the limit relies on the API keeping to this.
           max_uses: req.maxSearches,
           // Without this, searches run from code that Claude writes.
           allowed_callers: ['direct'],
@@ -127,7 +128,7 @@ export class ClaudeModel implements ModelProvider {
     try {
       this.client ??= this.createClient();
     } catch (error) {
-      throw new ProviderError(SIGN_IN, { cause: error });
+      throw new RequestRefusedError(SIGN_IN, { cause: error });
     }
     return this.client;
   }
@@ -149,7 +150,8 @@ function readSearch(reply: Anthropic.Message, maxSearches: number): SearchResult
 
   let text = '';
   let inText = false;
-  let requests = 0;
+  /** The searches asked for, without those that the limit refused. */
+  const requests = new Set<string>();
   let failure: string | undefined;
   const blocks: Anthropic.TextBlock[] = [];
   const sources = new Map<string, SearchResult['sources'][number]>();
@@ -162,10 +164,11 @@ function readSearch(reply: Anthropic.Message, maxSearches: number): SearchResult
       continue;
     }
     inText = false;
-    if (block.type === 'server_tool_use' && block.name === 'web_search') requests += 1;
+    if (block.type === 'server_tool_use' && block.name === 'web_search') requests.add(block.id);
     if (block.type !== 'web_search_tool_result') continue;
     if (!Array.isArray(block.content)) {
       failure ??= block.content.error_code;
+      if (block.content.error_code === 'max_uses_exceeded') requests.delete(block.tool_use_id);
       continue;
     }
     for (const { title, url } of block.content) {
@@ -184,7 +187,7 @@ function readSearch(reply: Anthropic.Message, maxSearches: number): SearchResult
     text,
     sources: [...sources.values()],
     passages: blocks.map((block) => ({ text: block.text, urls: citedSources(block, sources) })),
-    searchesUsed: countSearches(reply.usage, requests, maxSearches),
+    searchesUsed: countSearches(reply.usage, requests.size, maxSearches),
     complete: stop === 'end_turn' && text !== '',
     ...(failure && { problem: searchProblem(failure)[0] }),
   };
@@ -238,22 +241,43 @@ function searchProblem(code: string): [problem: string, advice: string] {
 
 /** Turns an SDK error into advice, without repeating anything the server sent. */
 function explain(error: unknown): ProviderError {
-  return new ProviderError(advice(error), { cause: error });
+  const Kind = wasRefused(error) ? RequestRefusedError : ProviderError;
+  return new Kind(advice(error), { cause: error });
+}
+
+// WorkloadIdentityError is a failed sign-in token exchange; the SDK does not export it here.
+const isSignInProblem = (error: unknown) =>
+  error instanceof Anthropic.CredentialsError || error instanceof Anthropic.AuthenticationError
+  || (error instanceof Error && error.constructor.name === 'WorkloadIdentityError');
+
+/** The status is checked too, because a broken server can send any type or text. */
+function isOutOfCredit({ status, type, message }: InstanceType<typeof Anthropic.APIError>): boolean {
+  if (status === 402) return true;
+  if (type === 'billing_error') return status === 400 || status === 403;
+  // An empty balance can arrive as an ordinary bad request, known only by its message.
+  return status === 400 && message.includes('credit balance is too low');
+}
+
+/** The types of a 403 from the API itself, and not from a proxy or firewall on the way. */
+const NO_ACCESS: readonly (string | null)[] = [
+  'permission_error', 'authentication_error', 'invalid_request_error', 'not_found_error',
+] satisfies Anthropic.ErrorType[];
+
+/** True only if it is certain that no answer was started, so that no search can have run. */
+function wasRefused(error: unknown): boolean {
+  if (isSignInProblem(error)) return true;
+  if (!(error instanceof Anthropic.APIError)) return false;
+  return isOutOfCredit(error) || (error.status === 403 && NO_ACCESS.includes(error.type))
+    || (error.status === 404 && error.type === 'not_found_error');
 }
 
 function advice(error: unknown): string {
   if (error instanceof Anthropic.APIConnectionError) {
     return 'Could not reach Claude. Check your internet connection, then try again.';
   }
-  // WorkloadIdentityError is a failed sign-in token exchange; the SDK does not export it here.
-  if (error instanceof Anthropic.CredentialsError || error instanceof Anthropic.AuthenticationError
-    || (error instanceof Error && error.constructor.name === 'WorkloadIdentityError')) {
-    return SIGN_IN;
-  }
+  if (isSignInProblem(error)) return SIGN_IN;
   if (error instanceof Anthropic.APIError) {
-    // An empty balance can arrive as an ordinary bad request, known only by its message.
-    if (error.status === 402 || error.type === 'billing_error'
-      || error.message.includes('credit balance is too low')) {
+    if (isOutOfCredit(error)) {
       return 'Your Claude account has no credit left. Add credit on the billing page of the '
         + 'Claude Console, then try again.';
     }

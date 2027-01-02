@@ -3,8 +3,9 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { publicFacts, type Fact } from '../src/facts.js';
 import { runFlow } from '../src/flow.js';
 import {
-  BadOutputError, ProviderError, SearchUnavailableError, type SearchResult,
+  BadOutputError, ProviderError, RequestRefusedError, SearchUnavailableError, type SearchResult,
 } from '../src/models/types.js';
+import { renderPlan } from '../src/output.js';
 import { withProgress } from '../src/progress.js';
 import { MAX_SEARCHES, runResearch, SEARCH_SHARE, TOPICS, type Topic } from '../src/research.js';
 import type { PlanState } from '../src/state.js';
@@ -33,6 +34,8 @@ const point = (more: object = {}) =>
 const found = (...findings: object[]) => ({ findings });
 const question = { question: 'Which laptop sizes fit in a work bag?' };
 
+const EMPTY = { searchesUsed: 0, doneTopics: [], failedTopics: [], findings: [], problems: [] };
+
 type Results = Record<string, (Partial<SearchResult> | Error)[]>;
 /** One result for each topic, with some of them replaced. */
 const results = (changes: Partial<Record<Topic, Partial<SearchResult> | Error>> = {}): Results =>
@@ -41,7 +44,7 @@ const answers = (first: unknown = found(point())) =>
   ({ 'research-question': [question], findings: [first, ...Array(4).fill(found(point()))] });
 /** Only this topic is still open. */
 const only = (topic: Topic, searchesUsed = 0): Partial<PlanState> => ({
-  research: { searchesUsed, doneTopics: TOPICS.filter((one) => one !== topic), findings: [], problems: [] },
+  research: { ...EMPTY, searchesUsed, doneTopics: TOPICS.filter((one) => one !== topic) },
 });
 
 /** Runs the one open topic and gives what was saved. */
@@ -67,7 +70,7 @@ describe('the topics', () => {
     expect(model.searches.map(({ label, maxSearches }) => [label, maxSearches])).toEqual(
       TOPICS.map((topic) => [`search-${topic}`, SEARCH_SHARE[topic]]));
     expect(state.research).toEqual({
-      searchesUsed: 5, doneTopics: [...TOPICS], problems: [],
+      searchesUsed: 5, doneTopics: [...TOPICS], failedTopics: [], problems: [],
       findings: TOPICS.map((topic) => ({ topic, summary: 'Buyers ask if a laptop fits.', url: PAGE,
         title: 'Bag guide', readOn: '2027-01-02' })),
     });
@@ -129,8 +132,8 @@ describe('the search limit', () => {
       Object.fromEntries(TOPICS.map((topic) => [topic, failing]))));
     const state = await runResearch(plan.state, first.deps);
     expect(state.research).toMatchObject({ searchesUsed: 8, doneTopics: [...TOPICS], findings: [] });
-    expect(state.research!.problems).toHaveLength(5);
-    expect(state.research!.problems[0]).toBe('Competitor offers: Could not reach Claude.');
+    expect(state.research!.failedTopics).toEqual([...TOPICS]);
+    expect(state.research!.problems).toEqual(['Could not reach Claude.']);
     const second = plan.deps([], {}, results());
     await runResearch(await plan.saved(), second.deps);
     expect(second.model.searches).toEqual([]);
@@ -153,11 +156,11 @@ describe('the search limit', () => {
     expect(asked).toBe(8);
     const { research } = await plan.saved();
     expect(research!.doneTopics).toEqual([...TOPICS]);
-    expect(research!.problems[0]).toBe('Competitor offers: No web searches were left for this.');
+    expect(research!.problems).toEqual(['No web searches were left for this plan.']);
   });
 
   test('research done again gets only the searches that are left', async () => {
-    const plan = await planAt({ research: { searchesUsed: 5, doneTopics: [], findings: [], problems: [] } });
+    const plan = await planAt({ research: { ...EMPTY, searchesUsed: 5 } });
     const { deps, model, labels } = plan.deps([], answers(), results({
       competitors: { ...page, searchesUsed: 2 } }));
     const state = await runResearch(plan.state, deps);
@@ -174,7 +177,7 @@ describe('the search limit', () => {
     expect(model.searches).toHaveLength(1);
   });
 
-  test('a stop after the search keeps the corrected count and the finished topics', async () => {
+  test('a stop while reading keeps the count and the passages, so that resume only reads again', async () => {
     const plan = await planAt();
     const first = plan.deps([], { findings: [found(point()), new StoppedError()] }, results());
     await expect(runResearch(plan.state, first.deps)).rejects.toThrow(StoppedError);
@@ -183,8 +186,9 @@ describe('the search limit', () => {
     expect(saved.research!.findings).toHaveLength(1);
     const second = plan.deps([], answers(), results());
     const state = await runResearch(saved, second.deps);
-    expect(second.model.searches.map(({ label }) => label)).not.toContain('search-competitors');
+    expect(second.model.searches.map(({ label }) => label)).toEqual(['search-events', 'search-ad_costs', 'search-product']);
     expect(state.research!.findings).toHaveLength(5);
+    expect(state.research).not.toHaveProperty('unread');
   });
 
   test('nothing is searched when the count cannot be saved', async () => {
@@ -232,7 +236,26 @@ describe('what becomes a finding', () => {
     expect(research.findings[0]!.summary).toBe('Buyers ask about [31msize');
   });
 
-  test.each([['2027-02-14', '2027-02-14'], ['2028-02-29', '2028-02-29'], ['2027-02-29', undefined],
+  test('the title is cleaned like the summary', async () => {
+    const { research } = await researchOne(
+      { ...page, sources: [{ title: 'Bag\n gu\u202eide\u2800', url: PAGE }] }, found(point()));
+    expect(research.findings[0]!.title).toBe('Bag guide');
+  });
+
+  test('a repeated finding does not take a place among the 3', async () => {
+    const { research } = await researchOne(two, found(point({ summary: 'A' }), point({ summary: ' A\u200b' }),
+      point({ summary: 'A', passage: 2, link: OTHER }), point({ summary: 'B' }), point({ summary: 'C' })));
+    expect(research.findings.map(({ summary, url }) => [summary, url]))
+      .toEqual([['A', PAGE], ['A', OTHER], ['B', PAGE]]);
+  });
+
+  test('only the topic of events keeps a date', async () => {
+    const { research } = await researchOne(page, found(point({ eventDate: '2027-02-14' })), 'worries');
+    expect(research.findings[0]).not.toHaveProperty('eventDate');
+  });
+
+  test.each([['2027-02-14', '2027-02-14'], ['2027-01-02', '2027-01-02'], ['2028-01-02', '2028-01-02'],
+    ['2027-01-01', undefined], ['2028-01-03', undefined], ['2027-02-29', undefined],
     ['2027-13-01', undefined], ['14 February', undefined], ['2027-2-14', undefined], [null, undefined]])(
     'the event date %s is saved as %s', async (eventDate, saved) => {
       const { research } = await researchOne(page, found(point({ eventDate })), 'events');
@@ -244,7 +267,7 @@ describe('what becomes a finding', () => {
   test('text without any source is not even sent on', async () => {
     const { research, labels } = await researchOne({ text: 'From what I know.', sources: [] });
     expect(labels()).toEqual([]);
-    expect(research.problems).toEqual(['Customer worries: No useful point with a source was found.']);
+    expect(research).toMatchObject({ problems: [], failedTopics: [] });
   });
 });
 
@@ -324,7 +347,8 @@ describe('when something fails', () => {
     expect(done.step).toBe('done');
     expect(done.research).toMatchObject({ searchesUsed: 0, findings: [] });
     expect(done.research!.problems).toHaveLength(1);
-    expect(ui.said.filter((line) => line === done.research!.problems[0])).toHaveLength(1);
+    expect(ui.said.filter((line) => line.includes(done.research!.problems[0]!))).toHaveLength(1);
+    expect(renderPlan(done)).toMatch(/No web research was done\. .*cannot search the web/);
     expect(labels()[0]).toBe('buyers');
   });
 
@@ -335,9 +359,10 @@ describe('when something fails', () => {
     const state = await runResearch(plan.state, deps);
     expect(model.searches).toHaveLength(1);
     expect(model.calls).toEqual([]);
-    expect(state.research).toEqual({ searchesUsed: 2, doneTopics: [...TOPICS], findings: [],
-      problems: ['Web search is turned off.'] });
-    expect(ui.said).toEqual(['Web search is turned off.']);
+    expect(state.research).toEqual({ searchesUsed: 0, doneTopics: [...TOPICS], failedTopics: [...TOPICS],
+      findings: [], problems: ['Web search is turned off.'] });
+    expect(ui.said).toEqual(['No web research was done. Web search is turned off.']);
+    expect(renderPlan(state)).toContain('No web research was done. Web search is turned off.');
   });
 
   test.each<[string, Partial<SearchResult> | Error, unknown, string]>([
@@ -347,10 +372,9 @@ describe('when something fails', () => {
     ['a failed search inside the answer', { ...page, problem: 'Web search was not working.' }, undefined, 'Web search was not working.'],
     ['an answer that was cut short', { ...page, complete: false }, undefined, 'The answer was cut short, so points may be missing.'],
     ['a failed reading', page, new ProviderError('Claude is busy.'), 'Claude is busy.'],
-    ['nothing useful', page, found(), 'No useful point with a source was found.'],
   ])('%s becomes one plain line', async (_name, result, answer, line) => {
     const { research } = await researchOne(result, answer);
-    expect(research.problems).toEqual([`Customer worries: ${line}`]);
+    expect(research).toMatchObject({ problems: [line], failedTopics: ['worries'] });
     expect(research.doneTopics).toContain('worries');
   });
 
@@ -359,7 +383,7 @@ describe('when something fails', () => {
     const { deps, model } = plan.deps([], { 'research-question': [new ProviderError('Claude is busy.')] }, results());
     const { research } = await runResearch(plan.state, deps);
     expect(model.searches).toEqual([]);
-    expect(research).toMatchObject({ searchesUsed: 4, problems: ['This product: Claude is busy.'] });
+    expect(research).toMatchObject({ searchesUsed: 4, problems: ['Claude is busy.'], failedTopics: ['product'] });
   });
 
   test('one failed topic does not stop the others', async () => {
@@ -371,7 +395,97 @@ describe('when something fails', () => {
         : found(point(req.prompt.includes(OTHER) ? { link: OTHER } : {}))), search: deps.model.search! },
     });
     expect(research!.findings).toHaveLength(4);
-    expect(ui.said).toEqual(['Found 4 useful points from 2 pages. Some things could not be looked up.']);
+    expect(ui.said).toEqual(['Found 4 useful points from 2 pages. '
+      + 'The web research could not be finished. What is missing: Customer worries. No.']);
+  });
+});
+
+describe('what the owner reads about failures', () => {
+  const offline = new ProviderError('Could not reach Claude.');
+  const all = (result: Partial<SearchResult> | Error) =>
+    Object.fromEntries(TOPICS.map((topic) => [topic, result]));
+  const none = { findings: Array(5).fill(found()), 'research-question': [question] };
+
+  test.each<[string, object, Record<string, unknown[]>, string, string | undefined]>([
+    ['all failed', all(offline), answers(), 'The web research could not be done. Could not reach Claude.',
+      'The web research could not be done. Could not reach Claude.'],
+    ['some failed, with findings', { worries: offline, events: offline, ad_costs: new TypeError('boom') }, answers(),
+      'Found 2 useful points from 1 page. The web research could not be finished. What is missing: '
+        + 'Customer worries, Season and events, Ad costs. Could not reach Claude. Something went wrong.',
+      'The web research could not be finished. What is missing: Customer worries, Season and events, '
+        + 'Ad costs. Could not reach Claude. Something went wrong.'],
+    ['some failed, without findings', { worries: offline }, none,
+      'The web research could not be finished. What is missing: Customer worries. Could not reach Claude. '
+        + 'The other searches found nothing useful.',
+      'The web research could not be finished. What is missing: Customer worries. Could not reach Claude. '
+        + 'The other searches found nothing useful.'],
+    ['all worked, but empty', {}, none, 'The web research found nothing useful for this plan.',
+      'The web research found nothing useful for this plan.'],
+    ['all worked, with findings', {}, answers(), 'Found 5 useful points from 1 page.', undefined],
+  ])('%s', async (_name, changes, given, closing, inPlan) => {
+    const plan = await planAt();
+    const { deps, ui } = plan.deps([], given, results(changes));
+    const state = await runResearch(plan.state, deps);
+    expect(ui.said).toEqual([closing]);
+    const end = renderPlan(await plan.saved()).split('## What was not done')[1]!;
+    if (inPlan) expect(end).toContain(`- ${inPlan}\n`);
+    else expect(end).not.toMatch(/web research/i);
+    expect(state.research!.failedTopics.length > 0).toBe(state.research!.problems.length > 0);
+  });
+});
+
+describe('a request that was refused before any search', () => {
+  const refused = new RequestRefusedError('No credit left.');
+
+  test('stops, gives the count back and leaves the topic open', async () => {
+    const plan = await planAt();
+    const first = plan.deps([], answers(), results({ worries: refused }));
+    await expect(runResearch(plan.state, first.deps)).rejects.toBe(refused);
+    const saved = await plan.saved();
+    expect(saved).toMatchObject({ step: 'research',
+      research: { searchesUsed: 1, doneTopics: ['competitors'], failedTopics: [], problems: [] } });
+    const second = plan.deps([], answers(), results());
+    const { research } = await runResearch(saved, second.deps);
+    expect(second.model.searches.map(({ maxSearches }) => maxSearches)).toEqual([2, 1, 1, 2]);
+    expect(research).toMatchObject({ searchesUsed: 5, problems: [] });
+  });
+
+  test('never uses up the searches, however often it happens', async () => {
+    const plan = await planAt();
+    for (let run = 0; run < 10; run += 1) {
+      const { deps } = plan.deps([], answers(), results({ competitors: refused }));
+      await expect(runResearch(await plan.saved(), deps)).rejects.toBe(refused);
+    }
+    expect((await plan.saved()).research!.searchesUsed).toBe(0);
+  });
+
+  test('while reading keeps the passages, and resume only repeats the reading', async () => {
+    const plan = await planAt(only('product'));
+    const first = plan.deps([], { 'research-question': [question], findings: [refused] },
+      results({ product: { ...page, searchesUsed: 2, problem: 'One search failed.' } }));
+    await expect(runResearch(plan.state, first.deps)).rejects.toBe(refused);
+    const saved = await plan.saved();
+    expect(saved.research).toMatchObject({ searchesUsed: 2, findings: [],
+      unread: { topic: 'product', question: question.question, readOn: '2027-01-02' } });
+    expect(saved.research!.doneTopics).not.toContain('product');
+
+    // No search at all, so the reading must not need one. Two days later, the page was still read before.
+    const second = plan.deps([], { findings: [found(point())] });
+    const { research } = await runResearch(saved, { ...second.deps, now: () => new Date('2027-01-04T13:00:00Z') });
+    expect(second.labels()).toEqual(['findings']);
+    expect(second.model.calls[0]!.prompt).toBe(
+      first.model.calls[1]!.prompt.replace('Today is 2027-01-02', 'Today is 2027-01-04'));
+    expect(research).toMatchObject({ searchesUsed: 2, doneTopics: [...TOPICS], problems: ['One search failed.'],
+      findings: [{ topic: 'product', readOn: '2027-01-02' }] });
+    expect(await plan.saved()).not.toHaveProperty('research.unread');
+  });
+
+  test('when choosing the question stops too, with nothing to give back', async () => {
+    const plan = await planAt(only('product', 4));
+    const { deps, model } = plan.deps([], { 'research-question': [refused] }, results());
+    await expect(runResearch(plan.state, deps)).rejects.toBe(refused);
+    expect(model.searches).toEqual([]);
+    expect((await plan.saved()).research).toMatchObject({ searchesUsed: 4, failedTopics: [] });
   });
 });
 

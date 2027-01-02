@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ClaudeModel } from '../src/models/claude.js';
 import { FakeModel } from '../src/models/fake.js';
 import {
-  BadOutputError, ProviderError, SearchUnavailableError, type SearchRequest, type SearchResult,
+  BadOutputError, ProviderError, RequestRefusedError, SearchUnavailableError, type SearchRequest, type SearchResult,
 } from '../src/models/types.js';
 
 const req: SearchRequest = {
@@ -266,6 +266,13 @@ describe('ClaudeModel.search count', () => {
     expect((await search(message(two, { usage: usage(0) }))).searchesUsed).toBe(2);
   });
 
+  it('leaves out tries that the limit refused, but not other failed searches', async () => {
+    const tries = [...two, asked('c'), failed('c', 'max_uses_exceeded'), asked('d'), failed('d', 'max_uses_exceeded')];
+    expect((await search(message(tries, { usage: usage(1) }))).searchesUsed).toBe(2);
+    expect((await search(message(tries, { usage: undefined }))).searchesUsed).toBe(2);
+    expect((await search(message(tries, { usage: usage(3) }))).searchesUsed).toBe(3);
+  });
+
   it('counts the search requests in the reply when the usage leaves them out', async () => {
     expect((await search(message(two, { usage: usage() }))).searchesUsed).toBe(2);
     expect((await search(message(two, { usage: undefined }))).searchesUsed).toBe(2);
@@ -342,7 +349,8 @@ describe('ClaudeModel.search errors', () => {
       text: 'Buyers ask about leaks.',
       sources: [{ title: 'A page', url: TEAPOTS }],
       passages: [{ text: 'Buyers ask about leaks.', urls: [TEAPOTS] }],
-      searchesUsed: 2,
+      // The second one was refused, so it is not a search.
+      searchesUsed: 1,
       complete: true,
       problem: 'The web search limit was reached.',
     });
@@ -398,6 +406,63 @@ describe('ClaudeModel.search errors', () => {
     expect(error).toBeInstanceOf(ProviderError);
     expect(error.message).toMatch(advice);
     expect(error.message).not.toContain('raw-body');
+  });
+});
+
+describe('a refused request', () => {
+  const low = 'Your credit balance is too low to access the API.';
+  const plain = (status: number) => () => new Response('<h1>No</h1>', { status });
+
+  it.each<[string, () => Response]>([
+    ['401', () => httpError(401, 'authentication_error', 'raw-body')],
+    ['402', () => httpError(402, 'billing_error', 'raw-body')],
+    ['a billing error with 403', () => httpError(403, 'billing_error', 'raw-body')],
+    ['400 with low credit', () => httpError(400, 'invalid_request_error', low)],
+    ['403 from the API', () => httpError(403, 'permission_error', 'raw-body')],
+    ['404 for the model', () => httpError(404, 'not_found_error', 'raw-body')],
+  ])('is known as one for %s', async (_name, respond) => {
+    const error = await problem(claude(respond).model.search(req));
+    expect(error).toBeInstanceOf(RequestRefusedError);
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error.message).not.toContain('raw-body');
+  });
+
+  it('is known as one without a sign-in, before anything is sent', async () => {
+    const noClient = new ClaudeModel({ model: 'm', effort: 'medium' }, () => { throw new Error('no key'); });
+    expect(await problem(noClient.search(req))).toBeInstanceOf(RequestRefusedError);
+    const noKey = new ClaudeModel({ model: 'm', effort: 'medium' }, () => ({ messages: {
+      parse: async () => { throw new Error('not used'); },
+      create: async () => { throw new Anthropic.CredentialsError('Could not resolve'); },
+    } }));
+    expect(await problem(noKey.search(req))).toBeInstanceOf(RequestRefusedError);
+  });
+
+  it.each<[string, () => Response]>([
+    ['408', () => httpError(408, 'timeout_error', 'raw-body')],
+    ['409', () => httpError(409, 'conflict_error', 'raw-body')],
+    ['413', () => httpError(413, 'invalid_request_error', 'raw-body')],
+    ['429', () => httpError(429, 'rate_limit_error', 'raw-body')],
+    ['429 with a billing type', () => httpError(429, 'billing_error', low)],
+    ['500', () => httpError(500, 'api_error', 'raw-body')],
+    ['500 that speaks of low credit', () => httpError(500, 'api_error', low)],
+    ['500 with a billing type', () => httpError(500, 'billing_error', low)],
+    ['529', () => httpError(529, 'overloaded_error', 'raw-body')],
+    ['another 400', () => httpError(400, 'invalid_request_error', 'raw-body')],
+    ['403 from something in between', plain(403)],
+    ['403 with a type of its own', () => httpError(403, 'firewall', 'raw-body')],
+    ['404 from something in between', plain(404)],
+    ['a lost connection', () => { throw new TypeError('fetch failed'); }],
+    ['a reply that cannot be read', () => new Response('{', { headers: { 'content-type': 'application/json' } })],
+  ])('may have searched, so it is not one for %s', async (_name, respond) => {
+    const error = await problem(claude(respond).model.search(req));
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).not.toBeInstanceOf(RequestRefusedError);
+    expect(error.message).not.toMatch(/credit/);
+  });
+
+  it('is not one when the account has search turned off', async () => {
+    const off = claude(() => httpError(400, 'invalid_request_error', 'Web search is not enabled for this organization.'));
+    expect(await problem(off.model.search(req))).not.toBeInstanceOf(RequestRefusedError);
   });
 });
 

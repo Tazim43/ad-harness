@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Fact } from '../facts.js';
 import { asData, askModel, DATA_RULE } from '../models/ask.js';
 import type { ModelProvider, SearchResult } from '../models/types.js';
-import type { Topic } from '../research.js';
+import type { Topic } from '../topics.js';
 import { publicFactsBlock, text } from './prompt-parts.js';
 
 // What is sent here can end up in a search engine. Only public facts may go in: no cost, budget,

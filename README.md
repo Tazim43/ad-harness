@@ -93,7 +93,7 @@ Press Ctrl-C to stop at any time. Your answers are saved.
 
 ## Where your plans are saved
 
-In a folder called `plans`, inside the folder you are in when you run the command. Run `resume` and `fix-image` from that same folder.
+In a folder called `plans`, inside the folder you are in when you run the command. Run `resume` and `fix-image` from that same folder. A plan can be open in only one window at a time.
 
 Each plan has its own folder with:
 

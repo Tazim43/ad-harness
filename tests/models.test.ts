@@ -169,6 +169,7 @@ describe('ClaudeModel', () => {
     ['missing credentials', new Anthropic.CredentialsError('Could not resolve'), /ant auth login/],
     ['no credit', apiError(400, 'invalid_request_error', 'Your credit balance is too low to access the API.'), /add credit/i],
     ['billing error', apiError(402, 'billing_error', 'raw-body'), /add credit/i],
+    ['a broken server that speaks of credit', apiError(500, 'api_error', 'Your credit balance is too low to access the API.'), /having trouble/i],
     ['no access', apiError(403, 'permission_error', 'raw-body'), /access/i],
     ['unknown model', apiError(404, 'not_found_error', 'raw-body'), /ad-expert\.config\.json/],
     ['rate limit', apiError(429, 'rate_limit_error', 'raw-body'), /wait/i],

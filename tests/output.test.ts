@@ -541,15 +541,16 @@ describe('plan', () => {
   });
 
   test('does not say that no web research was done when it was', () => {
-    const research = { searchesUsed: 2, doneTopics: ['worries' as const], problems: [], findings: [{
+    const research = { searchesUsed: 2, doneTopics: ['worries' as const], failedTopics: [], problems: [], findings: [{
       topic: 'worries' as const, summary: 'Buyers ask about the strap.', url: 'https://bags.example/',
       title: 'Bags', readOn: '2027-01-02' }] };
     const end = (more: object) => renderPlan(stateFor({}, { research: { ...research, ...more } }))
       .split('## What was not done')[1]!;
     expect(end({})).not.toMatch(/web research/i);
     expect(end({})).toMatch(/nothing was published/i);
-    // Searches were made, or may have been, so neither "done" nor "not done" would be right.
-    expect(end({ findings: [] })).toMatch(/web research gave nothing/i);
+    expect(end({ findings: [] })).toMatch(/web research found nothing useful/i);
+    const failed = end({ failedTopics: ['ad_costs'], problems: ['Look in my_own_file *now*.'] });
+    expect(failed).toContain('Ad costs. Look in my\\_own\\_file \\*now\\*.');
     expect(end({ findings: [], searchesUsed: 0 })).toMatch(/no web research was done/i);
   });
 
