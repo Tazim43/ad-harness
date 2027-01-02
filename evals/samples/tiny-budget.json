@@ -1,0 +1,24 @@
+{
+  "sample": true,
+  "note": "Made up for testing. A budget that is too small to judge an ad.",
+  "idea": "I sell hand printed canvas tote bags for 900 taka. I can only spend a little on ads.",
+  "toldAtStart": ["product", "currency", "price"],
+  "facts": {
+    "product": "Hand printed canvas tote bag",
+    "currency": "BDT",
+    "price": "900",
+    "productCost": "400",
+    "budget": "800",
+    "deliveryCost": "80",
+    "deliveryPaidBy": "customer",
+    "returnRate": "15%",
+    "returnCost": "100",
+    "resalable": "yes",
+    "location": "Sylhet",
+    "channel": "messenger",
+    "adLanguage": "both"
+  },
+  "details": [
+    { "about": "Material", "text": "Thick cotton canvas with a hand printed leaf pattern", "ads": true }
+  ]
+}

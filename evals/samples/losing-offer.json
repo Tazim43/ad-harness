@@ -1,0 +1,25 @@
+{
+  "sample": true,
+  "note": "Made up for testing. A weak offer that loses money on every order.",
+  "idea": "প্লাস্টিকের রান্নাঘরের র‍্যাক বিক্রি করি ৩৫০ টাকায়, ডেলিভারি আমি দিই। বিক্রি বাড়াতে চাই।",
+  "toldAtStart": ["product", "currency", "price", "deliveryPaidBy"],
+  "acceptedLoss": true,
+  "facts": {
+    "product": "প্লাস্টিকের রান্নাঘরের র‍্যাক",
+    "currency": "BDT",
+    "price": "350",
+    "productCost": "260",
+    "budget": "3000",
+    "deliveryCost": "110",
+    "deliveryPaidBy": "seller",
+    "returnRate": "25%",
+    "returnCost": "180",
+    "resalable": "no",
+    "location": "সারা বাংলাদেশ",
+    "channel": "phone",
+    "adLanguage": "bangla"
+  },
+  "details": [
+    { "about": "তাক", "text": "তিনটি তাক আছে", "ads": true }
+  ]
+}

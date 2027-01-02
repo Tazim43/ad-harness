@@ -1,0 +1,27 @@
+{
+  "sample": true,
+  "note": "Made up for testing. The shop and the product do not exist.",
+  "idea": "আমার হাতে ব্লক প্রিন্ট করা সুতি কুর্তি বিক্রি করি, দাম ১৪৫০ টাকা। অর্ডার বাড়াতে চাই।",
+  "toldAtStart": ["product", "currency", "price"],
+  "facts": {
+    "product": "ব্লক প্রিন্টের সুতি কুর্তি",
+    "currency": "BDT",
+    "price": "1450",
+    "productCost": "700",
+    "budget": "9000",
+    "deliveryCost": "120",
+    "deliveryPaidBy": "customer",
+    "returnRate": "12%",
+    "returnCost": "150",
+    "resalable": "yes",
+    "goal": "orders",
+    "location": "ঢাকা ও চট্টগ্রাম",
+    "channel": "messenger",
+    "adLanguage": "bangla"
+  },
+  "details": [
+    { "about": "কাপড়", "text": "সুতি কাপড়, হাতে ব্লক প্রিন্ট", "ads": true },
+    { "about": "সাইজ", "text": "ছোট, মাঝারি ও বড় সাইজ আছে", "ads": true },
+    { "about": "অর্ডারের আগে ক্রেতারা কী জানতে চান", "text": "ধোয়ার পর রং উঠবে কি না", "ads": false }
+  ]
+}

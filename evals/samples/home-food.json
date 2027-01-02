@@ -1,0 +1,25 @@
+{
+  "sample": true,
+  "note": "Made up for testing. The shop and the product do not exist.",
+  "idea": "ami ghore banano aam er achar bikri kori, ek jar 650 taka. aro order chai.",
+  "toldAtStart": ["product", "currency", "price"],
+  "facts": {
+    "product": "ঘরে বানানো আমের আচার",
+    "currency": "BDT",
+    "price": "650",
+    "productCost": "280",
+    "budget": "5000",
+    "deliveryCost": "100",
+    "deliveryPaidBy": "seller",
+    "returnRate": "8%",
+    "returnCost": "200",
+    "resalable": "no",
+    "location": "ঢাকা শহর",
+    "channel": "whatsapp",
+    "adLanguage": "both"
+  },
+  "details": [
+    { "about": "জারের ওজন", "text": "৫০০ গ্রাম", "ads": true },
+    { "about": "উপকরণ", "text": "কাঁচা আম, সরিষার তেল ও দেশি মশলা", "ads": true }
+  ]
+}

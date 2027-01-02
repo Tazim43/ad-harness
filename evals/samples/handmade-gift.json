@@ -1,0 +1,26 @@
+{
+  "sample": true,
+  "note": "Made up for testing. The shop and the product do not exist.",
+  "idea": "I make soy candles in reusable ceramic cups, mostly bought as presents. One is 28 pounds.",
+  "toldAtStart": ["product", "currency", "price"],
+  "facts": {
+    "product": "Soy candle in a reusable ceramic cup",
+    "currency": "GBP",
+    "price": "28",
+    "productCost": "11",
+    "budget": "120",
+    "deliveryCost": "4",
+    "deliveryPaidBy": "seller",
+    "returnRate": "3%",
+    "returnCost": "6",
+    "resalable": "no",
+    "goal": "messages",
+    "location": "Bristol and nearby towns",
+    "channel": "instagram",
+    "adLanguage": "english"
+  },
+  "details": [
+    { "about": "What it is made of", "text": "Soy wax in a hand glazed ceramic cup", "ads": true },
+    { "about": "Gift wrapping", "text": "Wrapped in brown paper with a blank card, at no extra charge", "ads": true }
+  ]
+}
