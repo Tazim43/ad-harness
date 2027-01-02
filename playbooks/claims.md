@@ -35,6 +35,27 @@ claimWords:
     - অফার চলছে
     - একটা কিনলে একটা ফ্রি
     - একটি কিনলে একটি ফ্রি
+    - big sale
+    - mega sale
+    - eid sale
+    - eid offer
+    - taka off
+    - half the price
+    - half off
+    - বিশাল ছাড়ে
+    - দারুণ ছাড়ে
+    - বড় ছাড়ে
+    - ছাড়টি
+    - ছাড়টা
+    - ছাড়সহ
+    - ডিসকাউন্টসহ
+    - ডিসকাউন্টটি
+    - ঈদ অফার
+    - ঈদ অফারে
+    - ঈদ অফারের
+    - অর্ধেক দাম
+    - অর্ধেক মূল্য
+    - অর্ধেক মূল্যে
   review:
     - customers love
     - customers say
@@ -106,6 +127,10 @@ claimWords:
     - অল্প কয়েক পিস
     - শেষ সুযোগ
     - আজই শেষ দিন
+    - for a limited time
+    - for limited time
+    - stock is limited
+    - stocks are limited
   guarantee:
     - guarantee
     - guarantees
@@ -128,6 +153,15 @@ claimWords:
     - টাকা ফেরতের
     - মূল্য ফেরত
     - মূল্য ফেরতের
+    - warranties
+    - গ্যারান্টী
+    - গ্যারান্টীর
+    - গ্যারান্টীতে
+    - গ্যারান্টীসহ
+    - ওয়ারান্টি
+    - ওয়ারান্টির
+    - ওয়ারান্টিতে
+    - ওয়ারান্টিসহ
   salesPromise:
     - you will get orders
     - you will get sales

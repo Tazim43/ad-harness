@@ -140,6 +140,8 @@ export const PlanStateSchema = z.strictObject({
   skipped: z.array(z.string()).optional(),
   review: ReviewSchema.optional(),
   strategy: StrategySchema.optional(),
+  /** When the user approved the strategy. No ad is written before that. */
+  approvedAt: z.iso.datetime().optional(),
   ads: z.array(AdSchema).optional(),
   captions: z.array(CaptionSchema).optional(),
   /** Problems that are still there after the rewrites. */
