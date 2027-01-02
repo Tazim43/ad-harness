@@ -1,13 +1,13 @@
 import { pendingPosts } from '../calendar.js';
 import { getFact } from '../facts.js';
+import { rulesIntro } from '../goal-texts.js';
 import type { PlanState } from '../state.js';
 import type { Review } from '../steps/review.js';
 import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
 import { adBlocks } from './ads.js';
 import { calendarSection, unwrittenPosts } from './calendar.js';
 import {
-  adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
-  GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, orderNote, ruleLines,
+  adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, orderNote, ruleLines,
   shareText, workingLines,
 } from './figures.js';
 import { checkSummary, issueBlock } from './issues.js';
@@ -116,8 +116,7 @@ function measuringSection(state: PlanState, strategy: Strategy): string[] {
   if (numbers.rules.length === 0) return ['## Measuring rules', noRulesReason(numbers)];
   return [
     '## Measuring rules',
-    COST_PER_ORDER,
-    GUESSED_SETTINGS,
+    ...rulesIntro(state.facts),
     ...numbers.rules.flatMap((rule) => [
       ...listed(`### ${CAMPAIGN_NAMES[rule.stage]} campaign`, ruleLines(state, numbers, rule)),
       ...shareText(state, strategy, rule),

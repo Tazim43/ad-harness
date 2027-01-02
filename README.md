@@ -102,7 +102,7 @@ When you are asked to approve the strategy, the screen shows the main points, wi
 
 Your plan has a calendar that says, day by day, which campaign to start and what to post. Each ad comes with a caption, so its picture can also be a normal post. The calendar uses those first. If you want more posts than that, the tool writes new ones, each with its own caption and image prompt.
 
-Dates of events come from web pages, so they are marked "check the date". Before you start the campaign after a test, choose the best ads with the rule in your plan. When the goal is orders, the rule has a second measure for a test with few orders. Wait only if the rule gives no answer, for example because hardly anyone has seen the ads, written or ordered. If the test keeps running while you wait, it costs more than planned. Only the later dates of the ads move.
+Dates of events come from web pages, so they are marked "check the date". Before you start the campaign after a test, choose the best ads with the rule in your plan. Leave out any ad that a stop rule has stopped. When the goal is orders, the rule has a second measure for a test with few orders. Wait only if the rule gives no answer, for example because hardly anyone has seen or clicked the ads, written, called or ordered. If the test keeps running while you wait, it costs more than planned. Only the later dates of the ads move.
 
 ## Commands
 
@@ -137,7 +137,7 @@ The tool does the sums itself; the AI does not. **Break-even** is the most you c
 - One order costs 10% to 30% of the price in ads, when you have no past results. The plan uses the high end.
 - 15% of orders are returned or refused. The tool asks you before using this.
 - Returned products can be sold again, if you skip that question. If yours cannot, each return costs you more than the plan shows.
-- The rules for stopping an ad or raising the budget are measured against break-even, for example stopping an ad that has spent 3 times break-even without an order.
+- The rules for stopping an ad or raising the budget are measured against break-even, for example stopping an ad that has spent 3 times break-even without an order. When the goal is messages, they look at the messages first and then at the orders. Ads that should only make the shop known are not judged by orders.
 
 These are starting guesses, not market data. Your own results are a better guide.
 

@@ -148,7 +148,7 @@ Ordered like Ads Manager: campaign, ad set, ad. Each major choice has a one-line
 - **Calendar:** organic posts and ads by day. It uses the captions of the ads first, then new posts.
 - **New posts:** each has a caption and an image prompt.
 - **Follow-up (phase 3):** replies to common Messenger and WhatsApp questions, an order confirmation and a follow-up message.
-- **Rules:** what to measure, and when to stop, continue or raise the budget. Code sets the numbers from break-even.
+- **Rules:** what to measure, and when to stop, continue or raise the budget. Code sets the numbers from break-even, and the wording follows the goal: orders, then messages with the orders from them, or the cost of reach for awareness, which gets no order forecast.
 
 In a later stage that reuses winning ads, the plan names the rule for choosing winners and supplies new variations to test beside them, so it still has 3-5 ads.
 
@@ -198,7 +198,7 @@ Choices made while building **(my call)**:
 - A cost the user enters comes before the playbook range. Past results still come first.
 - Web findings never allow a claim in an ad or post.
 - Posts never hold up the ads. A post that cannot be written is listed as missing.
-- Scale follows the test. The warm stage runs during the last days of scale and ends with it. The user picks the winners with the plan's rule, including its second measure, and waits only if that gives no answer. Then only the ads' later dates move.
+- Scale follows the test. The warm stage runs during the last days of scale and ends with it. The user picks the winners with the plan's rule, including its second measure, and waits only if that gives no answer. An ad that a stop rule has stopped is never a winner. Then only the ads' later dates move.
 
 ## Results mode (phase 3)
 

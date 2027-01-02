@@ -2,14 +2,14 @@ import { answerText, sourceMark } from '../answers.js';
 import { JUDGE_TEST, stageDates } from '../calendar.js';
 import { dateInWords } from '../dates.js';
 import { getFact } from '../facts.js';
+import { rulesIntro } from '../goal-texts.js';
 import type { PlanState } from '../state.js';
 import type { Issue } from '../steps/ads.js';
 import type { Numbers } from '../steps/review.js';
 import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
 import type { StageName } from '../structure.js';
 import {
-  adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
-  GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, orderNote, ruleLines,
+  adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, orderNote, ruleLines,
   shareLine,
 } from './figures.js';
 import { ownerText } from './issues.js';
@@ -74,7 +74,7 @@ function strategySections(state: PlanState, strategy: Strategy): string[] {
     ]),
     ...section('DATES', indented(dateLines(state, numbers))),
     ...section('MEASURING RULES', indented(rules.length > 0
-      ? [COST_PER_ORDER, GUESSED_SETTINGS, ...rules] : [noRulesReason(numbers)])),
+      ? [...rulesIntro(state.facts), ...rules] : [noRulesReason(numbers)])),
   ];
 }
 

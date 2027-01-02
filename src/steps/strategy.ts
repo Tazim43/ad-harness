@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { FIELDS } from '../answers.js';
 import type { Deps } from '../deps.js';
 import { getFact, type Fact } from '../facts.js';
+import { aboutOrders, goalOf, structureNote } from '../goal-texts.js';
 import { asData } from '../models/ask.js';
 import { formatMoney } from '../money.js';
 import type { Channel, Goal, ObjectiveChoice, Playbooks } from '../playbooks.js';
@@ -10,7 +11,7 @@ import type { StageName } from '../structure.js';
 import {
   askWithoutWebNumbers, buyersBlock, findingsBlock, PEOPLE_ONLY, publicFactsBlock, STAGE_PURPOSE, text, webRule,
 } from './prompt-parts.js';
-import { aboutOrders, costSentence, currencyOf, plannerSystem, type Numbers } from './review.js';
+import { costSentence, currencyOf, plannerSystem, type Numbers } from './review.js';
 
 /** To be shown with every list of interests. */
 export const INTERESTS_NOTE = 'Interests are suggestions to search for in Ads Manager. '
@@ -69,17 +70,21 @@ const PER_CONTACT: Record<Channel, string> = {
   phone: PER_CALL, website: PER_CLICK,
 };
 
+/** So that no money goes to an ad that the plan itself told the owner to stop. */
+const NO_STOPPED_ADS = ' Leave out any ad that a stop rule has stopped. If only one ad is left, use that one. '
+  + 'If none is left, do not start the Scale campaign: change the offer or the ads first.';
+
 /** How to pick the ads that move on to the scale campaign, by what the owner wants from them. */
 export function winnerRule(goal: Goal, channel: Channel, judgeAfterOrders: number): string {
   const start = 'Choose the winners from the test: the ads with the lowest';
   if (goal === 'awareness') {
-    return `${start} cost per 1,000 people reached (the column may say "Accounts Center accounts reached").`;
+    return `${start} cost per 1,000 people reached (the column may say "Accounts Center accounts reached").${NO_STOPPED_ADS}`;
   }
   if (goal === 'messages') {
     // A website shop that wants messages is sent to Messenger.
-    return `${start} ${channel === 'phone' ? PER_CALL : PER_MESSAGE}.`;
+    return `${start} ${channel === 'phone' ? PER_CALL : PER_MESSAGE}.${NO_STOPPED_ADS}`;
   }
-  return `${start} cost per order, among those with at least ${judgeAfterOrders} orders. If no ad has that many, take the ads with the lowest ${PER_CONTACT[channel]}.`;
+  return `${start} cost per order, among those with at least ${judgeAfterOrders} orders. If no ad has that many, take the ads with the lowest ${PER_CONTACT[channel]}.${NO_STOPPED_ADS}`;
 }
 
 /** Why there is one campaign or more, in plain words with the real figures. */
@@ -87,7 +92,7 @@ function structureReason(facts: Fact[], numbers: Numbers, { structure }: Playboo
   const money = (minor: number) => formatMoney(minor, currencyOf(facts));
   const { expected, expectedOrders, stages } = numbers;
   const start = `${costSentence(expected, money)}, so your budget of ${money(getFact(facts, 'budget')!.value!)} covers `
-    + `${aboutOrders(expectedOrders)} (an estimate).`;
+    + `${aboutOrders(expectedOrders)} (an estimate).${structureNote(facts)}`;
   /** Why the plan does not have more campaigns. */
   const notMore = (from: number) => (expectedOrders < from
     ? `from about ${from} expected orders, because a small budget cut into parts teaches little.`
@@ -112,7 +117,7 @@ export async function writeStrategy(
   deps: Deps, start: PlanState, numbers: Numbers, change?: string,
 ): Promise<Strategy> {
   const { facts, strategy: earlier } = start;
-  const goal = (getFact(facts, 'goal')?.text ?? 'orders') as Goal;
+  const goal = goalOf(facts);
   const channel = getFact(facts, 'channel')?.text as Channel;
   const choice = deps.playbooks.objectives[goal]?.[channel];
   if (!choice) throw new Error('An answer is missing or unknown: goal or channel.');

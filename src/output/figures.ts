@@ -1,9 +1,10 @@
 import { getFact, offerNumbers, type Fact } from '../facts.js';
 import { breakEvenParts, formatMoney, formatPercent } from '../money.js';
-import { evenShare, raisedDailyBudget, type EvenShare, type StageRules } from '../rules.js';
+import { ordersLine, ruleTexts, goalOf, shareLine as shareLineFor, shareText as shareTextFor } from '../goal-texts.js';
+import { evenShare, type EvenShare, type StageRules } from '../rules.js';
 import type { PlanState } from '../state.js';
 import type { Strategy } from '../steps/strategy.js';
-import { aboutOrders, currencyOf, guessedBreakEven, type Numbers } from '../steps/review.js';
+import { currencyOf, guessedBreakEven, type Numbers } from '../steps/review.js';
 import type { CostBasis, Stage, StageName } from '../structure.js';
 
 // The lines with figures, shared by the approval screen and the plan. Every line that shows an
@@ -86,8 +87,7 @@ export function numberLines(state: PlanState, numbers: Numbers): string[] {
     `Break-even ad cost per order: ${money(breakEven)}${mark(guessedBreakEven(facts))}`,
     `Expected ad cost per order: ${cost}`,
     ...(expected.note ? [expected.note] : []),
-    // A forecast, whatever it rests on.
-    `Orders from this budget: ${aboutOrders(expectedOrders)}${ESTIMATE}`,
+    ordersLine(facts, expectedOrders),
   ];
 }
 
@@ -127,33 +127,16 @@ export function noRulesReason({ breakEven }: Numbers): string {
   return `There are no stop or raise rules: at these figures ${why}.`;
 }
 
-export const COST_PER_ORDER = 'Cost per order is the money spent on an ad divided by the orders '
-  + 'placed because of it. Count each order when it is placed. Returns are already allowed for.';
-export const GUESSED_SETTINGS = 'The numbers of orders to wait for and the size of each raise are '
-  + 'starting guesses. Change them as you learn from your own results.';
+const stageOf = ({ stages }: Numbers, rule: StageRules) => stages.find(({ name }) => name === rule.stage);
 
 /** What to do, for one campaign. */
-export function ruleLines(state: PlanState, numbers: Numbers, rule: StageRules): string[] {
-  const money = moneyFor(state);
-  const guess = mark(guessedBreakEven(state.facts));
-  const daily = numbers.stages.find(({ name }) => name === rule.stage)?.dailyBudget;
-  const raised = daily === undefined ? ''
-    : ` That takes the daily budget from ${money(daily)} to `
-      + `${money(raisedDailyBudget(daily, rule.raiseByPercent))}. The campaign's money then runs out `
-      + 'sooner than planned, unless you add more.';
-  return [
-    `Stop an ad when it has spent ${money(rule.stopSpend)} without an order${guess}.`,
-    `Stop an ad when, after ${rule.judgeAfterOrders} orders or more, one order costs more than `
-      + `${money(rule.stopCostPerOrder)}${guess}.`,
-    `Keep an ad running while one order costs ${money(rule.stopCostPerOrder)} or less${guess}.`,
-    `Raise the budget by ${rule.raiseByPercent}% when, after at least ${rule.raiseAfterOrders} `
-      + `orders, one order costs less than ${money(rule.raiseCostPerOrder)}${guess}.${raised}`,
-  ];
-}
+export const ruleLines = (state: PlanState, numbers: Numbers, rule: StageRules): string[] =>
+  ruleTexts({ facts: state.facts, money: moneyFor(state), guess: mark(guessedBreakEven(state.facts)) },
+    rule, stageOf(numbers, rule));
 
 /** The ads that share a campaign's budget: the written ones, or the planned ones, and the winners. */
 function shareFor(state: PlanState, numbers: Numbers, rule: StageRules): EvenShare | null {
-  const stage = numbers.stages.find(({ name }) => name === rule.stage);
+  const stage = stageOf(numbers, rule);
   if (!stage) return null;
   const written = (state.ads ?? []).filter((ad) => ad.stage === stage.name).length;
   return evenShare({
@@ -164,33 +147,24 @@ function shareFor(state: PlanState, numbers: Numbers, rule: StageRules): EvenSha
   });
 }
 
+/** `winnerRule` is the one of the plan, if it has one. */
+function shareContext(state: PlanState, numbers: Numbers, rule: StageRules, winnerRule: string | null) {
+  return {
+    facts: state.facts, money: moneyFor(state), judgeAfterOrders: rule.judgeAfterOrders,
+    atCost: AT_COST[numbers.expected.basis],
+    // Only a test whose winners are picked by orders has a second measure to fall back on.
+    secondMeasure: rule.stage === 'test' && goalOf(state.facts) === 'orders' && Boolean(winnerRule),
+  };
+}
+
 /** What a campaign with several ads can show, for the plan. */
-export function shareText(state: PlanState, strategy: Strategy, rule: StageRules): string[] {
-  const share = shareFor(state, strategy.numbers, rule);
-  if (!share) return [];
-  const money = moneyFor(state);
-  // Only a test whose winners are picked by orders has a second measure to fall back on.
-  const byOrders = (getFact(state.facts, 'goal')?.text ?? 'orders') === 'orders';
-  const fallback = rule.stage === 'test' && byOrders && strategy.winnerRule;
-  return [[
-    `If the budget is shared evenly, each of the ${share.ads} ads gets about `
-      + `${money(share.adBudget)}, which could bring ${aboutOrders(share.orders)}${ESTIMATE} ${AT_COST[strategy.numbers.expected.basis]}.`,
-    'Meta does not share it evenly: some ads get much more than others.',
-    ...(share.enoughToJudge ? [] : [
-      `Many of the ads may not reach the ${rule.judgeAfterOrders} orders needed to judge their `
-        + 'cost per order, so the cost per order is a first sign and not proof. The stop rule for '
-        + 'an ad with no orders still applies.',
-      ...(fallback ? [`If no ad reaches ${rule.judgeAfterOrders} orders, use the second measure `
-        + 'in the rule for choosing winners.'] : []),
-    ]),
-  ].join(' ')];
+export function shareText(state: PlanState, { numbers, winnerRule }: Strategy, rule: StageRules): string[] {
+  const share = shareFor(state, numbers, rule);
+  return share ? [shareTextFor(share, shareContext(state, numbers, rule, winnerRule))] : [];
 }
 
 /** The same in one line, for the approval screen. */
 export function shareLine(state: PlanState, numbers: Numbers, rule: StageRules): string[] {
   const share = shareFor(state, numbers, rule);
-  if (!share) return [];
-  return [`Even share: ${moneyFor(state)(share.adBudget)} for each of ${share.ads} ads, `
-    + `${aboutOrders(share.orders)} each${ESTIMATE} ${AT_COST[numbers.expected.basis]}. Meta does not share evenly`
-    + `${share.enoughToJudge ? '' : ', so cost per order is only a first sign, not proof'}.`];
+  return share ? [shareLineFor(share, shareContext(state, numbers, rule, null))] : [];
 }

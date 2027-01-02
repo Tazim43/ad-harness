@@ -11,7 +11,7 @@ import { loadPlaybooks, type Playbooks } from '../src/playbooks.js';
 import { measuringRules } from '../src/rules.js';
 import { filePlanStore, PlanStateSchema, type PlanState, type PlanStore } from '../src/state.js';
 import { calculateNumbers, writeReview, type Numbers } from '../src/steps/review.js';
-import { INTERESTS_NOTE, writeStrategy } from '../src/steps/strategy.js';
+import { INTERESTS_NOTE, winnerRule, writeStrategy } from '../src/steps/strategy.js';
 import { planStructure } from '../src/structure.js';
 import { ScriptedUi } from '../src/ui.js';
 
@@ -239,6 +239,30 @@ describe('writeReview', () => {
     }
   });
 
+  test('the figures for the review follow the goal', async () => {
+    const promptFor = async (goal: string) => (await review(withFacts(fact('goal', goal)))).prompt
+      .split('Figures worked out by the tool:')[1]!.split('The owner already sees')[0]!;
+    const awareness = await promptFor('awareness');
+    expect(awareness).toContain('Goal: awareness. The ads are not built to bring orders.');
+    expect(awareness).not.toMatch(/Expected orders|without an order|raise the budget|Rules for/i);
+    const messages = await promptFor('messages');
+    expect(messages).toContain('Stop an ad when it has spent $1,140.00 without a single message.');
+    expect(messages).toContain('only if enough messages become orders');
+    expect(messages).not.toContain('without an order');
+    const orders = await promptFor('orders');
+    expect(orders).toContain('Rules for "test": stop an ad that has spent $1,140.00 without an order.');
+    expect(orders).toMatch(/Expected orders from the budget \(an estimate\): 60$/m);
+  });
+
+  test('awareness gets a warning of its own, also with a small budget', async () => {
+    const own = expect.stringMatching(/^You chose to make the shop known\. .*change the goal to "Get orders"\.$/);
+    expect((await review(withFacts(fact('goal', 'awareness')))).result.warnings).toEqual([own]);
+    const small = withFacts(fact('goal', 'awareness'), fact('budget', '$900.00', 90000));
+    expect((await review(small)).result.warnings).toEqual([own,
+      'Your budget of $900.00 is small, so the test can show little. Do not judge the ads from this run alone.']);
+    expect((await review(withFacts(fact('goal', 'messages')))).result.warnings).toEqual([]);
+  });
+
   test('calls break-even an estimate when it rests on one', async () => {
     const facts = withFacts(
       fact('price', '$600.00', 60000), fact('returnRate', '15%', 1500, 'estimate'));
@@ -455,6 +479,14 @@ describe('writeStrategy', () => {
       expect(text).toContain('One order could cost up to $250.00 in ads (an estimate: the cost per order you chose)');
     });
 
+    test('the number of orders is no forecast when the goal is awareness', async () => {
+      const note = 'Here that number only measures the size of the budget. It is not a forecast, because '
+        + 'awareness ads are not built to bring orders.';
+      const stages = ['test', 'scale', 'warm'];
+      expect(await why(withFacts(fact('goal', 'awareness')), stages)).toContain(`about 60 orders (an estimate). ${note} `);
+      for (const facts of [FACTS, withFacts(fact('goal', 'messages'))]) expect(await why(facts, stages)).not.toContain(note);
+    });
+
     test('a budget below one order', async () => {
       expect(await why(budget(10000, '$100.00'), ['single'])).toContain('less than one order (an estimate)');
     });
@@ -489,6 +521,12 @@ describe('writeStrategy', () => {
     const [first] = result.winnerRule!.split('.');
     expect(first).toContain(column);
     expect(result.winnerRule).not.toContain('If no ad has that many');
+  });
+
+  test.each(['orders', 'messages', 'awareness'] as const)('a stopped ad is no winner, for the goal %s by every channel', (goal) => {
+    for (const channel of ['messenger', 'whatsapp', 'instagram', 'website', 'phone'] as const) {
+      expect(winnerRule(goal, channel, 5)).toMatch(/ Leave out any ad that a stop rule has stopped\. If only one ad is left, use that one\. If none is left, do not start the Scale campaign: change the offer or the ads first\.$/);
+    }
   });
 
   test('says how winners are chosen only when there is a scale stage', async () => {
