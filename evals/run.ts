@@ -197,7 +197,7 @@ export async function main(args: string[], deps: MainDeps = {}): Promise<number>
 
   log(`Samples to run: ${chosen.map(({ name }) => name).join(', ')}`);
   log(`Model: ${await modelName()}`);
-  log(`Model calls: at least ${total(usualCalls)} if all goes well, and never more than ${total(mostCalls)}.`);
+  log(`Model calls: ${total(usualCalls)} if nothing needs a rewrite or a retry, and never more than ${total(mostCalls)}.`);
   log('Real model calls cost money. Results already in evals/out for these samples will be replaced.');
 
   if (!(deps.isTerminal ?? process.stdin.isTTY)) {
