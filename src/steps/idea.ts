@@ -41,6 +41,7 @@ Rules:
 - "quote" must be copied letter for letter from the message, in its own language. Keep it short.
 - For product, location and extra, the quote itself is stored. Quote only the words for that one thing, and never include a cost, profit or other private number.
 - For currency, give the three-letter code, only if the message names a currency or uses its sign.
+- deliveryCost is what the customer is charged when the customer pays for delivery, and otherwise what delivery costs the shop.
 - For amounts, give digits only. Leave out an amount if you are not sure what it is for.
 - A daily amount is not the budget. Leave it out.
 - Leave out when the ads should start and how often the shop posts. The tool asks for both later.

@@ -80,11 +80,12 @@ Do you approve this strategy?
 Here you can still change things:
 
 - **A question you skipped:** choose 3. The list shows what is not answered yet, and what the plan assumes instead.
+- **Another product:** choose 3, but then also change the photo and your other answers, or start a new plan. They stay as they were.
 - **The cost per order:** choose 4 if you expect another amount than the estimate. The figures are then worked out again, and you see the new strategy before anything is written. This choice is not there when the plan uses your own past results.
 
 When it has finished, it says `Your plan is ready:` and where the file is.
 
-You can answer in Bangla or English. To add your photo, drag the file into the window when it asks, or type where it is.
+You can answer in Bangla or English. To add your photo, drag the file into the window when it asks, or type where it is. If the AI provider does not accept the photo, for example because it is too large, the tool asks for another one.
 
 ## The research
 
@@ -102,7 +103,11 @@ When you are asked to approve the strategy, the screen shows the main points, wi
 
 Your plan has a calendar that says, day by day, which campaign to start and what to post. Each ad comes with a caption, so its picture can also be a normal post. The calendar uses those first. If you want more posts than that, the tool writes new ones, each with its own caption and image prompt.
 
-Dates of events come from web pages, so they are marked "check the date". Before you start the campaign after a test, choose the best ads with the rule in your plan. When the goal is orders, the rule has a second measure for a test with few orders. Wait only if the rule gives no answer, for example because hardly anyone has seen the ads, written or ordered. If the test keeps running while you wait, it costs more than planned. Only the later dates of the ads move.
+Dates of events come from web pages, so they are marked "check the date". Before you start the campaign after a test, choose the best ads with the rule in your plan. Leave out any ad that a stop rule has stopped. When the goal is orders, the rule has a second measure for a test with few orders. Wait only if the rule gives no answer, for example because hardly anyone has seen or clicked the ads, written, called or ordered. If the test keeps running while you wait, it costs more than planned. Only the later dates of the ads move.
+
+If you start the ads on another day, move the dates of all campaigns by as many days. If the planned start has already passed when your plan is finished, the tool tells you.
+
+A plan with a large budget can have a campaign for people who already showed interest. For that one, you choose a custom audience in Ads Manager. The plan says how.
 
 ## Commands
 
@@ -128,7 +133,7 @@ Each plan has its own folder with:
 - a copy of your photo.
 - `plan-old-1.md` and so on, if the tool had to replace a plan file that you may have changed.
 
-**These folders hold private figures, such as what your product costs you. Do not share them.** To share an ad, copy only that ad's text.
+**These folders hold private figures, such as what your product costs you. Do not share them.** On Linux and macOS, the tool creates them so that other users of the computer cannot open them. It does not change the access to a folder that is already there, such as one from an earlier version. To share an ad, copy only that ad's text.
 
 ## The figures are estimates
 
@@ -137,7 +142,7 @@ The tool does the sums itself; the AI does not. **Break-even** is the most you c
 - One order costs 10% to 30% of the price in ads, when you have no past results. The plan uses the high end.
 - 15% of orders are returned or refused. The tool asks you before using this.
 - Returned products can be sold again, if you skip that question. If yours cannot, each return costs you more than the plan shows.
-- The rules for stopping an ad or raising the budget are measured against break-even, for example stopping an ad that has spent 3 times break-even without an order.
+- The rules for stopping an ad or raising the budget are measured against break-even, for example stopping an ad that has spent 3 times break-even without an order. When the goal is messages, they look at the messages first and then at the orders. Ads that should only make the shop known are not judged by orders.
 
 These are starting guesses, not market data. Your own results are a better guide.
 
@@ -161,9 +166,9 @@ Meta changes its rules and screen names. Check them in Meta's own help pages bef
 
 ## Privacy
 
-Your answers, including costs and budget, and your product photo are sent to the AI provider that writes the plan. The provider may keep them for up to 30 days. Check your provider's terms, and do not type anything you would not want to send, such as a customer's name or phone number.
+Your answers, including costs and budget, and your product photo are sent to the AI provider that writes the plan. The provider may keep them for up to 30 days. Check your provider's terms, and do not type anything you would not want to send, such as a customer's name or phone number. A photo from a phone can also hold the place where it was taken. The tool does not remove it.
 
-The tool also asks the provider to search the web. Those requests hold only the answers that your ads may show, such as the product, the price, the places you sell to and a delivery charge that the customer pays. They never hold your own costs, budget, past results or photo. Words from them can end up in a search engine.
+The tool also asks the provider to search the web. Those requests hold only the answers that your ads may show, such as the product, the price, the places you sell to and a delivery charge that the customer pays. They never hold your own costs, budget, past results or photo. If the AI's question itself names such a number, your answer to it is kept out as well. Words from them can end up in a search engine.
 
 The tool does not publish anything and does not connect to your Meta account.
 

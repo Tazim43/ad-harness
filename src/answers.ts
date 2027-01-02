@@ -2,6 +2,7 @@ import { dateInWords, readDate } from './dates.js';
 import { getFact, type CoreKey, type Fact, type Source } from './facts.js';
 import { findCurrencies, formatMoney, formatPercent, parseMoney, parsePercent, toAsciiDigits } from './money.js';
 import type { Channel, Goal } from './playbooks.js';
+import type { Language } from './steps/ads.js';
 
 /** `note` tells the owner how a typed answer was read. */
 export type AnswerResult = { ok: true; fact: Fact; note?: string } | { ok: false; reason: string };
@@ -27,6 +28,8 @@ const CHANNELS: Record<Channel, string> = {
 const GOALS: Record<Goal, string> = {
   orders: 'Get orders', messages: 'Get people to message or call', awareness: 'Make the shop known',
 };
+
+export const LANGUAGE_NAMES: Record<Language, string> = { bangla: 'Bangla', english: 'English' };
 
 export const FIELDS: Record<CoreKey, Field> = {
   product: {
@@ -70,17 +73,17 @@ export const FIELDS: Record<CoreKey, Field> = {
     why: 'This decides how many ads can be tested fairly.',
     hint: 'The total for the whole campaign, not per day.',
   },
-  deliveryCost: {
-    label: 'Delivery cost', kind: 'money',
-    question: 'What does it cost to deliver one order?',
-    why: 'Delivery can take a large part of what is left from a sale.',
-    hint: 'For one order. Use the usual amount if it changes by area.',
-  },
   deliveryPaidBy: {
     label: 'Who pays for delivery', kind: 'choice',
     question: 'Who pays for delivery?',
     why: 'This changes what you keep from each order, and what the ads can say.',
     choices: { customer: 'The customer pays', seller: 'I pay' },
+  },
+  deliveryCost: {
+    label: 'Delivery cost', kind: 'money',
+    question: 'What does it cost to deliver one order?',
+    why: 'Delivery can take a large part of what is left from a sale.',
+    hint: 'For one order. Use the usual amount if it changes by area.',
   },
   returnRate: {
     label: 'Orders returned or refused', kind: 'percent',
@@ -121,7 +124,7 @@ export const FIELDS: Record<CoreKey, Field> = {
     label: 'Language of the ads', kind: 'choice',
     question: 'Which language should the ads use?',
     why: 'The ads should sound the way your customers speak.',
-    choices: { bangla: 'Bangla', english: 'English', both: 'Both' },
+    choices: { ...LANGUAGE_NAMES, both: 'Both' },
   },
   pastSpend: {
     label: 'Spent on past ads', kind: 'money',
@@ -155,6 +158,18 @@ export const FIELDS: Record<CoreKey, Field> = {
   },
 };
 
+/** What the amount means when the customer pays. It is no cost of the shop then, and the ads may say it. */
+const DELIVERY_CHARGE: Field = {
+  label: 'Delivery charge the customer pays', kind: 'money',
+  question: 'What do you charge the customer for delivery?',
+  why: 'Buyers ask about it, and the ads may say it.',
+  hint: 'For one order. Use the usual amount if it changes by area.',
+};
+
+/** The field as it fits what is known. Only the delivery amount depends on another answer. */
+export const fieldFor = (key: CoreKey, facts: Fact[]): Field =>
+  (key === 'deliveryCost' && getFact(facts, 'deliveryPaidBy')?.text === 'customer' ? DELIVERY_CHARGE : FIELDS[key]);
+
 const LONGEST_TEXT = 200;
 
 const currencyName = (code: string) =>
@@ -175,7 +190,7 @@ export function neededBefore(key: CoreKey): CoreKey[] {
 export function readAnswer(
   key: CoreKey, typed: string, facts: Fact[], source: Source = 'you', today?: string,
 ): AnswerResult {
-  const field = FIELDS[key];
+  const field = fieldFor(key, facts);
   const refuse = (reason: string): AnswerResult => ({ ok: false, reason });
   const accept = (text: string, value?: number, note?: string): AnswerResult => ({
     ok: true,

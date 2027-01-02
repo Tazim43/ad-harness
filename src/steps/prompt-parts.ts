@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { answerText } from '../answers.js';
+import { answerText, LANGUAGE_NAMES } from '../answers.js';
 import { publicFacts, type Fact } from '../facts.js';
 import { FIXED_IMAGE_TEXT } from '../image-prompt.js';
 import { asData, askModel, ATTEMPTS, DATA_RULE } from '../models/ask.js';
@@ -104,9 +104,8 @@ ${asData('worries', (review?.objections ?? []).map(({ objection }) => objection)
 
 // Shared by the writers of ads, captions and posts
 
-const NAMES: Record<Language, string> = { bangla: 'Bangla', english: 'English' };
 export const nameLanguages = (languages: Language[]) =>
-  languages.map((language) => NAMES[language]).join(' and ');
+  languages.map((language) => LANGUAGE_NAMES[language]).join(' and ');
 
 /** The instructions that all writers share. */
 export function writerSystem(

@@ -1,13 +1,13 @@
 import { pendingPosts } from '../calendar.js';
 import { getFact } from '../facts.js';
+import { goalNotes, goalText, rulesIntro } from '../goal-texts.js';
 import type { PlanState } from '../state.js';
 import type { Review } from '../steps/review.js';
-import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
+import { INTERESTS_NOTE, interestsOf, WARM_AUDIENCE, type Strategy } from '../steps/strategy.js';
 import { adBlocks } from './ads.js';
 import { calendarSection, unwrittenPosts } from './calendar.js';
 import {
-  adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
-  GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, orderNote, ruleLines,
+  adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, orderNote, ruleLines,
   shareText, workingLines,
 } from './figures.js';
 import { checkSummary, issueBlock } from './issues.js';
@@ -20,12 +20,13 @@ const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n');
 const listed = (heading: string, items: string[]) =>
   (items.length === 0 ? [] : [heading, list(items)]);
 
-function header({ facts, id, ads = [], posts = [] }: PlanState): string[] {
+function header({ facts, id, strategy, ads = [], posts = [] }: PlanState): string[] {
   const first = ads[0]?.id;
   const product = getFact(facts, 'product')?.text;
   return [
     `# ${product ? inline(product) : 'Ad plan'}`,
     `Date: ${id.slice(0, 10)}. Plan: ${id}.`,
+    ...(strategy ? [`**Goal:** ${goalText(facts)}`, ...goalNotes(facts)] : []),
     ...(first ? ['If a generated picture is wrong, get a better image prompt with this command, '
       + `ending in the name of that ad${posts.length > 0 ? ' or new post' : ''}: \`ad-expert fix-image ${id} ${inline(first)}\``] : []),
   ];
@@ -71,6 +72,7 @@ function numbersSection(state: PlanState, { numbers }: Strategy): string[] {
 function campaignSection(state: PlanState, strategy: Strategy, index: number): string[] {
   const { numbers, campaigns, winnerRule } = strategy;
   const { stage: name, choice, audience, why } = campaigns[index]!;
+  const interests = interestsOf(campaigns[index]!);
   const stage = numbers.stages.find((one) => one.name === name);
   const place = getFact(state.facts, 'location')?.text;
   const issues = state.issues ?? [];
@@ -87,13 +89,14 @@ function campaignSection(state: PlanState, strategy: Strategy, index: number): s
       `**Conversion location:** ${inline(choice.conversionLocation)}`,
       ...(stage ? [`**Budget:** ${budgetLine(state, stage)}`] : []),
       ...(place ? [`**Location:** ${inline(place)}`] : []),
+      ...(name === 'warm' ? [`**Who sees it:** ${WARM_AUDIENCE}`] : []),
       `**Ages:** ${audience.ageMin} to ${audience.ageMax}`,
       `**Audience:** ${inline(audience.description)}`,
-      ...(audience.interests.length > 0
-        ? [`**Interests:** ${audience.interests.map(inline).join(', ')}`] : []),
+      ...(interests.length > 0
+        ? [`**Interests:** ${interests.map(inline).join(', ')}`] : []),
       `**Why:** ${inline(why)}`,
     ]),
-    ...(audience.interests.length > 0 ? [INTERESTS_NOTE] : []),
+    ...(interests.length > 0 ? [INTERESTS_NOTE] : []),
     ...(ads.length > 0 ? ['### Ads'] : []),
     ...(stage && ads.length > 0
       ? [`Put all of these in the one ad set: ${adCountLine(ads.length, stage)}.`] : []),
@@ -116,8 +119,7 @@ function measuringSection(state: PlanState, strategy: Strategy): string[] {
   if (numbers.rules.length === 0) return ['## Measuring rules', noRulesReason(numbers)];
   return [
     '## Measuring rules',
-    COST_PER_ORDER,
-    GUESSED_SETTINGS,
+    ...rulesIntro(state.facts),
     ...numbers.rules.flatMap((rule) => [
       ...listed(`### ${CAMPAIGN_NAMES[rule.stage]} campaign`, ruleLines(state, numbers, rule)),
       ...shareText(state, strategy, rule),

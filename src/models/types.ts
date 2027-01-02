@@ -83,6 +83,11 @@ export class RequestRefusedError extends ProviderError {
   override name = 'RequestRefusedError';
 }
 
+/** The provider did not take the photo in the request. Another photo may work, the same one will not. */
+export class PhotoRefusedError extends ProviderError {
+  override name = 'PhotoRefusedError';
+}
+
 /** No web search can work with this provider or account, so another try will not help. */
 export class SearchUnavailableError extends ProviderError {
   override name = 'SearchUnavailableError';

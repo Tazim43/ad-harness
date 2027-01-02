@@ -66,6 +66,12 @@ export class ScriptedUi implements Ui {
   }
 }
 
+/**
+ * Without the characters that could clear or fake the screen, because texts from the model and the web are
+ * shown too. The joiners that Bangla needs stay.
+ */
+const safeToShow = (text: string) => text.replace(/(?![\n\t])\p{Cc}|[\u202A-\u202E\u2066-\u2069]/gu, '');
+
 // Lines of one paste arrive together; typed lines do not.
 const PASTE_MS = 50;
 
@@ -99,7 +105,7 @@ export class TerminalUi implements Ui {
   }
 
   say(text: string): void {
-    this.output.write(`${text}\n`);
+    this.output.write(`${safeToShow(text)}\n`);
   }
 
   async ask(question: string): Promise<string> {

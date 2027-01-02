@@ -6,7 +6,7 @@ import { askModel } from '../src/models/ask.js';
 import { ClaudeModel, type ClaudeClient } from '../src/models/claude.js';
 import { FakeModel } from '../src/models/fake.js';
 import { createProvider } from '../src/models/index.js';
-import { BadOutputError, ProviderError, type ModelRequest } from '../src/models/types.js';
+import { BadOutputError, PhotoRefusedError, ProviderError, type ModelRequest } from '../src/models/types.js';
 
 const req: ModelRequest<{ items: { title: string }[] }> = {
   label: 'angles',
@@ -47,6 +47,13 @@ describe('askModel', () => {
     const fake = new FakeModel({ angles: [new BadOutputError('the answer was cut off'), good] });
     await expect(askModel(fake, req)).resolves.toEqual(good);
     expect(fake.calls[1]?.prompt).toContain('the answer was cut off');
+  });
+
+  it('says what may help after the last try, without the name of the step', async () => {
+    const fake = new FakeModel({ angles: [{}, {}, {}] });
+    const error = await askModel(fake, req).catch((one: unknown) => one) as Error;
+    expect(error.message).toBe('The AI did not give a usable answer after 3 tries. It may have refused the request, or '
+      + 'the answer was too long. Try again. If it happens again, change your product description or your last answer.');
   });
 
   it('does not retry a ProviderError', async () => {
@@ -182,6 +189,19 @@ describe('ClaudeModel', () => {
     expect(error.message).toMatch(advice);
     expect(error.message).not.toMatch(/raw-body|sk-ant|x-api-key/);
   });
+
+  it.each([[400, 'invalid_request_error'], [413, 'request_too_large']])(
+    'says that the photo was not accepted, for error %i with a photo only', async (status, type) => {
+      const model = failing(apiError(status, type, 'raw-body'));
+      const images = [{ mediaType: 'image/png' as const, base64: 'QUJD' }];
+      const error = await model.generate({ ...req, images }).catch((one: unknown) => one);
+      expect(error).toBeInstanceOf(PhotoRefusedError);
+      expect((error as Error).message).toBe('The AI provider did not accept the photo. It may be too large. '
+        + 'Save a smaller JPG copy and give that one.');
+      expect(await problem(model)).not.toBeInstanceOf(PhotoRefusedError);
+      const poor = failing(apiError(400, 'invalid_request_error', 'Your credit balance is too low to access the API.'));
+      expect(((await poor.generate({ ...req, images }).catch((one: unknown) => one)) as Error).message).toMatch(/add credit/i);
+    });
 
   it('creates the client only on the first request, and reports a failure to create it', async () => {
     let created = 0;

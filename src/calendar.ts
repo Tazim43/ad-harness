@@ -13,8 +13,9 @@ export const CHECK_DATE = 'check the date';
  */
 export const JUDGE_TEST = 'Judge the test first. Choose the winning ads with the rule for choosing winners, which '
   + 'stands under the Scale campaign. Follow it also when it names a second measure. Wait only if it gives no answer '
-  + 'at all, for example because hardly anyone has seen the ads, written or ordered. The test may keep running while '
-  + 'you wait, but that costs more than planned. If you do not want that, pause it and decide with what there is. '
+  + 'at all, for example because hardly anyone has seen or clicked the ads, written, called or ordered. The test may '
+  + 'keep running while you wait, but that costs more than planned. If you do not want that, pause it, and then start '
+  + 'Scale with only the new ads, or stop there. '
   + 'If you wait, the later dates of the ads move by as many days. Events keep their dates, and the posts need not move.';
 
 export interface CalendarDay {

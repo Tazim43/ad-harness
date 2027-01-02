@@ -5,7 +5,7 @@ import {
 } from '../src/facts.js';
 
 function fact(key: string, value?: number, text = String(value ?? 'x'), source: Source = 'you'): Fact {
-  return { key, label: key, text, source, ...(value !== undefined && { value }) };
+  return { key, label: key.replace(/:\d+$/, ''), text, source, ...(value !== undefined && { value }) };
 }
 
 const offer = [
@@ -134,5 +134,13 @@ describe('publicFacts', () => {
     const others = (['calculated', 'estimate', 'photo', 'web'] as const)
       .map((source, i) => fact(`extra:${i + 2}`, undefined, 'x', source));
     expect(keys([...others, fact('product')])).toEqual(['product']);
+  });
+
+  test('leave out an answer whose question holds a number that no other public fact gives', () => {
+    const asked = (label: string) => ({ ...fact('extra:1'), label, text: 'Yes, 450' });
+    const price = { ...fact('price'), text: '$1,000.00' };
+    expect(keys([price, asked('You pay 450 for each. Right?')])).toEqual(['price']);
+    expect(keys([price, asked('You pay ৪৫০ for each. Right?')])).toEqual(['price']);
+    expect(keys([price, asked('Is 1000 a fair price?')])).toEqual(['price', 'extra:1']);
   });
 });

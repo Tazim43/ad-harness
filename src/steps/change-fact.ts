@@ -1,4 +1,4 @@
-import { commandIn, describeFact, FIELDS, sourceMark } from '../answers.js';
+import { commandIn, describeFact, fieldFor, FIELDS, sourceMark } from '../answers.js';
 import type { Deps } from '../deps.js';
 import { CORE_KEYS, getFact, isPlanningKey, publicFacts, setFact, type CoreKey, type Fact } from '../facts.js';
 import { askNewAnswer, askPlannedCost, isShownNumber, PHOTO_LABEL } from '../intake.js';
@@ -26,6 +26,8 @@ const DEPENDENTS: Partial<Record<CoreKey, CoreKey[]>> = {
   productCost: ['margin'],
   margin: ['productCost'],
   pastSpend: ['pastOrders'],
+  // The same amount means the cost of the shop or the charge for the customer, and only one is private.
+  deliveryPaidBy: ['deliveryCost'],
 };
 
 const isFromPhoto = (fact: Fact) => fact.source === 'photo' || fact.label === PHOTO_LABEL;
@@ -79,7 +81,8 @@ function withNewAnswer(state: PlanState, fact: Fact): PlanState {
     skipped: state.skipped?.filter((what) => what !== fact.key && !dependents.includes(what)),
     // An answer such as "only 1000 this week" would let the ads show the old price.
     ...((fact.key === 'price' || fact.key === 'currency')
-      && { recheck: publicFacts(facts).filter(isShownNumber).map(({ key }) => key) }),
+      // By the old facts, because a question with the old price is no longer public after the change.
+      && { recheck: publicFacts(state.facts).filter(isShownNumber).map(({ key }) => key) }),
   };
   return fact.key !== 'photo' ? next
     : { ...next, photoChecked: false, toCheck: [], facts: facts.filter((one) => !isFromPhoto(one)) };
@@ -93,7 +96,7 @@ export async function changeFact(state: PlanState, deps: Deps): Promise<PlanStat
   const open = openFields(state, deps);
   const choice = await deps.ui.choose('Which answer do you want to change?', [
     ...given.map((fact) => describeFact(fact) + sourceMark(fact)),
-    ...open.map((key) => `${FIELDS[key].label}: not answered${ASSUMED[key] ? `, ${ASSUMED[key]}` : ''}`),
+    ...open.map((key) => `${fieldFor(key, state.facts).label}: not answered${ASSUMED[key] ? `, ${ASSUMED[key]}` : ''}`),
     'None of them',
   ]);
   const old = given[choice];
@@ -110,6 +113,9 @@ export async function changeFact(state: PlanState, deps: Deps): Promise<PlanStat
   sayWhatIsLost(state, deps.ui);
   const next = withNewAnswer(state, fact);
   sayIfCostIsNew(state, next, deps.ui);
+  if (fact.key === 'product') {
+    deps.ui.say('If this is a different product, also change the photo and your other answers, or start a new plan.');
+  }
   return { ...next, ...researchAgain(state, fact.key, deps.ui) };
 }
 

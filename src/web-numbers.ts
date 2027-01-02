@@ -1,6 +1,7 @@
-import { allowedNumbers, numberKeys, numbersIn, RANGE, readable, type FoundNumber } from './checks.js';
+import { allowedNumbers } from './checks.js';
 import type { Fact } from './facts.js';
 import { isMoneyWord } from './money.js';
+import { numberKeys, numbersIn, RANGE, readable, type FoundNumber } from './numbers.js';
 import type { Finding } from './research.js';
 import { MAX_AGE, MIN_AGE } from './state.js';
 

@@ -7,7 +7,7 @@ import { FakeModel } from '../src/models/fake.js';
 import { JUDGE_TEST, missingPosts } from '../src/calendar.js';
 import { renderPlan, renderStrategy } from '../src/output.js';
 import { PlanStateSchema, type PlanState } from '../src/state.js';
-import { loadPlaybooks, type Playbooks } from '../src/playbooks.js';
+import { loadPlaybooks, type Channel, type Goal, type Playbooks } from '../src/playbooks.js';
 import type { Ad, Issue } from '../src/steps/ads.js';
 import type { Caption } from '../src/steps/captions.js';
 import type { Post } from '../src/steps/posts.js';
@@ -85,6 +85,13 @@ function stateFor(offer: Offer = {}, more: Partial<PlanState> = {}): PlanState {
   };
 }
 
+/** The same plan with another goal, and with the winner rule that belongs to it. */
+function withGoal(goal: Goal, channel: Channel = 'messenger', offer: Offer = {}): PlanState {
+  const state = stateFor(offer);
+  const { strategy } = state;
+  return { ...state, facts: [...state.facts, fact('goal', goal), fact('channel', channel)],
+    strategy: { ...strategy!, winnerRule: strategy!.winnerRule && winnerRule(goal, channel, 5) } };
+}
 const lines = (text: string) => text.split('\n');
 const headings = (text: string) => lines(text).filter((line) => /^#{1,6} /.test(line));
 /** The contents of the fenced blocks, and the lines outside them. */
@@ -206,12 +213,22 @@ describe('what a small budget can show', () => {
     expect(out).not.toContain('first sign');
   });
 
-  test('does not speak of a second measure when winners are not chosen by orders', () => {
-    const state = stateFor();
-    state.facts = [...state.facts, fact('goal', 'messages')];
-    const out = renderPlan(state);
-    expect(out).toContain('first sign and not proof');
-    expect(out).not.toContain('second measure');
+  test('speaks of messages, and not of a second measure, when the goal is messages', () => {
+    const state = withGoal('messages');
+    const inTest = inRules(renderPlan(state), '### Test campaign', '### Scale campaign');
+    expect(inTest).toContain('each of the 4 ads gets about $900.00. This plan cannot say how many messages that brings, '
+      + 'because it has no figure for the cost of one message. Meta does not share it evenly.');
+    expect(inTest).toContain('the cost per message is a first sign and not proof');
+    expect(inTest).not.toMatch(/second measure|about 3 orders|needed to judge/);
+    expect(renderStrategy(state)).toContain('Even share: $900.00 for each of 4 ads. Meta does not share evenly, '
+      + 'and with few messages the cost per message is only a first sign, not proof.');
+  });
+
+  test('compares the cost per 1,000 people when the goal is awareness', () => {
+    const state = withGoal('awareness');
+    expect(inRules(renderPlan(state), '### Test campaign', '### Scale campaign'))
+      .toContain('each of the 4 ads gets about $900.00. Meta does not share it evenly, so compare the cost per 1,000 people reached, not the totals.');
+    expect(renderStrategy(state)).toContain('Even share: $900.00 for each of 4 ads. Meta does not share evenly, so compare the cost per 1,000 people reached.');
   });
 
   test('has one line for each campaign on the approval screen', () => {
@@ -239,6 +256,109 @@ describe('what a small budget can show', () => {
       expect(render(stateFor())).toMatch(/daily budget from.*runs out sooner.*unless you add more/);
     }
   });
+});
+
+describe('the warm campaign', () => {
+  const WHO = 'In Ads Manager, choose a custom audience of people who messaged your Page, interacted with it or visited '
+    + 'your website. Without it, these ads go to strangers. If Ads Manager says that group is too small, leave this '
+    + 'campaign out and keep its money for the Scale campaign.';
+  const big = () => stateFor({ budget: 2000000 });
+
+  test.each([['plan', renderPlan, /^## Campaign 3 of 3: Warm/m, /^## Measuring rules/m, `- **Who sees it:** ${WHO}`],
+    ['approval screen', renderStrategy, /^3\. Warm/m, /^DATES|^MEASURING RULES/m, `   Who sees it: ${WHO}`]] as const)(
+    'says once in the %s who must see it, and has no interests', (_, render, from, to, line) => {
+      const out = render(big());
+      expect(out.split('Who sees it:')).toHaveLength(2);
+      const start = out.search(from);
+      const warm = out.slice(start, start + out.slice(start).search(to));
+      expect(warm).toContain(line.trim());
+      // The saved plan is from before this rule, so it holds interests for warm.
+      expect(warm.replace(INTERESTS_NOTE, '')).not.toMatch(/interests/i);
+      expect(out).toContain('Handbags');
+      expect(render(stateFor())).not.toContain('Who sees it:');
+    });
+
+  test('needs no note on interests when only it had any', () => {
+    const state = big();
+    for (const { stage, audience } of state.strategy!.campaigns) if (stage !== 'warm') audience.interests = [];
+    for (const render of [renderPlan, renderStrategy]) expect(render(state)).not.toMatch(/Handbags|Interests/);
+  });
+
+  test('the calendar reminds of the audience on its first day only', () => {
+    const state = big();
+    const dated = { ...state, facts: [...state.facts, fact('startDate', '2027-01-04'), fact('postsPerWeek', '0', { value: 0 })] };
+    expect(lines(renderPlan(dated)).filter((line) => line.includes('Choose its custom audience first'))).toEqual(
+      [expect.stringContaining('Start the Warm campaign (Campaign 3).')]);
+  });
+});
+
+describe('the goal', () => {
+  const BUDGETS = [300000, 900000, 2000000];
+  const both = [['plan', renderPlan], ['approval screen', renderStrategy]] as const;
+
+  test.each(both)('of the %s decides the rules: awareness is not judged by orders', (_, render) => {
+    for (const budget of BUDGETS) {
+      const out = render(withGoal('awareness', 'messenger', { budget }));
+      expect(out).not.toMatch(/without an order|about \d+ orders?\b|without a single|Raise the budget|starting guesses/);
+      expect(out).toContain('These ads are not built to bring orders, so the number of orders does not show whether they work. '
+        + 'Compare the cost per 1,000 people reached.');
+      expect(out).toContain('Do not stop an ad only because it brought no orders.');
+      expect(out).toContain('Orders from this budget: no forecast, because awareness ads are not built to bring orders.');
+      expect(out).toContain('an order that costs more than $380.00 in ads loses money (estimate).');
+    }
+    expect(render(withGoal('awareness'))).toContain('Keep to the planned budget of $3,600.00.');
+  });
+
+  test.each(both)('of the %s decides the rules: messages are judged first by messages', (_, render) => {
+    const out = render(withGoal('messages'));
+    expect(out).toContain('Your goal is messages, so compare the cost per message first.');
+    expect(out).toContain('Stop an ad when it has spent $1,140.00 without a single message (estimate).');
+    expect(out).toContain('If an ad has spent $1,140.00 (estimate) and brought messages but no order, first check how fast you reply');
+    expect(out).toContain('Stop an ad when, after 5 orders or more from its messages, one order costs more than $380.00 (estimate).');
+    expect(out).toContain('Keep an ad running while it brings messages and one order costs $380.00 or less (estimate).');
+    expect(out).toMatch(/Raise the budget by 20% only when, after at least 10 orders, one order costs less than \$266\.00 \(estimate\)\. That takes the daily budget/);
+    expect(out).toContain('Orders from this budget: about 30 orders (estimate), and only if enough messages become orders.');
+    expect(out).toContain('Cost per order is the money spent');
+    expect(out).not.toContain('without an order');
+  });
+
+  test.each(both)('calls are called calls, in the %s', (_, render) => {
+    const out = render(withGoal('messages', 'phone'));
+    expect(out).toContain('without a single call');
+    expect(out).toContain('first check how you answer, the price');
+    expect(out.slice(out.search(/measuring rules\n/i)).split('POINTS TO')[0]!.split('## What was')[0]).not.toMatch(/message/i);
+  });
+
+  test.each(both)('orders keep their text, also when nobody gave a goal, in the %s', (_, render) => {
+    for (const state of [stateFor(), { ...stateFor(), facts: [...factsFor(), fact('goal', 'orders')] }]) {
+      const out = render(state);
+      expect(out).toContain('Stop an ad when it has spent $1,140.00 without an order (estimate).');
+      expect(out).toMatch(/Orders from this budget: about 30 orders \(estimate\)$/m);
+      expect(out).toContain('Keep an ad running while one order costs $380.00 or less (estimate).');
+    }
+  });
+});
+
+describe.each([['plan', renderPlan], ['approval screen', renderStrategy]] as const)('what was chosen, in the %s', (_, render) => {
+  test('the goal is shown, and that it was assumed', () => {
+    expect(render(stateFor())).toMatch(/Goal:\**\s+Get orders \(you did not say, so I assumed this\)/);
+    const given = render(withGoal('messages'));
+    expect(given).toMatch(/Goal:\** /);
+    expect(given).not.toContain('I assumed this');
+    expect(given.match(/Goal:/g)).toHaveLength(1);
+  });
+
+  test('a website shop that wants messages is told to answer in Messenger', () => {
+    const note = 'You take orders on a website, but this goal sends people to Messenger. Make sure someone answers there.';
+    expect(render(withGoal('messages', 'website')).split(note)).toHaveLength(2);
+    for (const state of [withGoal('orders', 'website'), withGoal('awareness', 'website'), withGoal('messages', 'whatsapp')]) {
+      expect(render(state)).not.toContain(note);
+    }
+  });
+});
+
+test('the approval screen gives the objective and the conversion location a line each', () => {
+  expect(renderStrategy(stateFor())).toMatch(/^ +Objective: Sales\n +Conversion location: Messaging apps$/m);
 });
 
 describe('the button', () => {
@@ -646,11 +766,11 @@ describe('the calendar', () => {
       // Only the rule for orders has a second measure, for when there are too few of them.
       expect(rule.includes('If no ad has that many')).toBe(goal === 'orders');
       expect(JUDGE_TEST).toMatch(/also when it (?:names|uses) a second measure/);
-      expect(JUDGE_TEST).toMatch(/Wait only if .*no answer.*hardly anyone has seen the ads, written or ordered/);
+      expect(JUDGE_TEST).toMatch(/Wait only if .*no answer.*hardly anyone has seen or clicked the ads, written, called or ordered/);
     });
 
   test('says what happens to the test while the owner waits', () => {
-    expect(JUDGE_TEST).toMatch(/may keep running.*costs more than planned.*pause it and decide with what there is/);
+    expect(JUDGE_TEST).toMatch(/may keep running.*costs more than planned.*pause it, and then start Scale with only the new ads, or stop there/);
   });
 
   test('the playbook gives the same advice', () => {

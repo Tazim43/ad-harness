@@ -74,7 +74,7 @@ Copy this table somewhere outside `evals/out/`, because a new run replaces the r
 | phone-stand | | | - | | | | | |
 | tiny-budget | | | | | | | - | |
 
-For `losing-offer`, also check that the plan says clearly that every order loses money. For `tiny-budget`, check that it says the budget is too small to judge the ads, and that its calendar has no posts. Only `home-food` needs new posts.
+For `losing-offer`, also check that the plan says clearly that every order loses money. For `tiny-budget`, check that it says the budget is too small to judge the ads, and that its calendar has no posts. Only `home-food` needs new posts. For `handmade-gift`, whose goal is messages, check that the measuring rules start with the cost per message.
 
 **Six samples cannot prove quality.** They are a quick look at a few kinds of shop, and the AI can answer differently each time. Good scores do not mean the tool will do well with your product, or that any ad will sell. Read every plan for your own shop with the same care.
 

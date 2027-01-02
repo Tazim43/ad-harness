@@ -8,7 +8,7 @@ import { problemsBlock } from '../src/steps/prompt-parts.js';
 import type { Stage } from '../src/structure.js';
 
 const fact = (key: string, text: string, more: Partial<Fact> = {}): Fact =>
-  ({ key, label: key, text, source: 'you', ...more });
+  ({ key, label: key.replace(/:\d+$/, ''), text, source: 'you', ...more });
 const FACTS = [
   fact('product', 'Leather bag'), fact('currency', 'BDT'),
   fact('price', 'BDT 1,000.00', { value: 100000 }),
@@ -159,6 +159,12 @@ describe('claim words', () => {
     'সীমিত সময়ের জন্য', 'for a limited time', 'ওয়ারান্টি', 'গ্যারান্টী', 'warranty', 'big sale',
     'mega sale', 'eid sale', '200 taka off', 'half the price', 'stock is limited'])(
     'the playbook lists "%s"', (t) => expect(rules(adWith(t))).toContain('claim_words'));
+  test.each(['Hurry, order now', 'Today only', 'Only today', 'They are selling out', 'The sale ends Friday', 'শুধু আজ', 'শুধু আজই',
+    'শুধু আজকে', 'শুধু আজকের অফার'])('time pressure without a fact is found: %s', (t) => {
+    const found = checkAd(adWith(t), withFacts()).filter(({ rule }) => rule === 'claim_words');
+    expect(found).not.toEqual([]);
+  });
+
   test.each(['বাইরে যাওয়ার আগে ঝামেলা ছাড়ে না?', 'Now on sale', 'Show it off'])(
     'ordinary words are no claim: %s', (t) => expect(rules(adWith(t))).not.toContain('claim_words'));
   test.each(['7 day warranty', '৭ দিনের ওয়ারেন্টি', '৭ দিনের ওয়ারান্টি', '৭ দিনের গ্যারান্টী'])(

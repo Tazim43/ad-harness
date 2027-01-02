@@ -14,7 +14,7 @@ import { calculateNumbers, type Numbers } from '../src/steps/review.js';
 import type { Stage, StageName } from '../src/structure.js';
 import { StoppedError } from '../src/ui.js';
 import {
-  APPROVE, BUYERS, CHANGE_FACT, FACTS, factsWith, planAt as newPlan, playbooks, replies, REVIEW, strategyReply,
+  APPROVE, BUYERS, CHANGE_FACT, FACTS, factsWith, NOW, planAt as newPlan, playbooks, replies, REVIEW, strategyReply,
 } from './plan-fixtures.js';
 
 const folders: string[] = [];
@@ -217,7 +217,7 @@ const ready = (facts: Fact[] = FACTS): Partial<PlanState> => ({
       stage: name, choice: playbooks.objectives.orders.whatsapp })) },
 });
 /** The day after the "now" of the fixtures, in the time zone of this computer. */
-const TOMORROW = addDays(localDate(new Date('2027-01-02T13:00:00Z')), 1);
+const TOMORROW = addDays(localDate(NOW), 1);
 const PASSED = factsWith({ startDate: { text: '2027-01-01' } });
 
 describe('the two questions', () => {
@@ -316,9 +316,9 @@ describe('at approval', () => {
   test('a date that passed while the screen was open is asked again', async () => {
     const plan = await planAt(ready());
     const { deps, ui } = plan.deps([APPROVE, '20/1', APPROVE], replies());
-    let now = new Date('2027-01-02T13:00:00Z');
+    let now = NOW;
     const choose = ui.chooseOr.bind(ui);
-    ui.chooseOr = (...args) => { now = new Date('2027-01-10T13:00:00Z'); return choose(...args); };
+    ui.chooseOr = (...args) => { now = new Date(2027, 0, 10, 13); return choose(...args); };
     const done = await runFlow(plan.state, { ...deps, now: () => now });
     expect(ui.text).toContain('has passed');
     expect(ui.asked.filter((one) => one.includes('Do you approve'))).toHaveLength(2);
@@ -389,4 +389,11 @@ describe('the calendar of a plan', () => {
     expect(note([...TWO, stage('warm', 11)])).toContain('from the first day of scale, and for 1 day after it');
     expect(playbooks.text.structure).not.toContain('Stages run one after the other');
   });
+});
+
+test('the plan says what to do when the ads start on another day', () => {
+  const state: PlanState = { version: 1, id: '2027-01-02-abcd', createdAt: TODAY, idea: '', optionalRounds: 0,
+    intakeDone: true, acceptedLoss: false, facts: FACTS, ...ready(), step: 'done' };
+  expect(renderPlan(state)).toContain('you start each campaign and publish each post. If you start the ads on another '
+    + 'day, move the dates of all campaigns by as many days. Events keep their dates, and the posts need not move.');
 });

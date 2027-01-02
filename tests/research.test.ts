@@ -499,7 +499,7 @@ describe('a request that was refused before any search', () => {
 
     // No search at all, so the reading must not need one. Two days later, the page was still read before.
     const second = plan.deps([], { findings: [found(point())] });
-    const { research } = await runResearch(saved, { ...second.deps, now: () => new Date('2027-01-04T13:00:00Z') });
+    const { research } = await runResearch(saved, { ...second.deps, now: () => new Date(2027, 0, 4, 13) });
     expect(second.labels()).toEqual(['findings']);
     expect(second.model.calls[0]!.prompt).toBe(
       first.model.calls[1]!.prompt.replace('Today is 2027-01-02', 'Today is 2027-01-04'));

@@ -1,6 +1,7 @@
-import { FIELDS } from './answers.js';
+import { FIELDS, LANGUAGE_NAMES } from './answers.js';
 import { getFact, publicFacts, type CoreKey, type Fact } from './facts.js';
-import { formatMoney, toAsciiDigits } from './money.js';
+import { formatMoney } from './money.js';
+import { numberKeys, numbersIn, readable, visible, type FoundNumber } from './numbers.js';
 import type { ClaimKind, Playbooks } from './playbooks.js';
 import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
@@ -36,9 +37,6 @@ interface Version {
 
 const quoted = (words: string[]) => [...new Set(words)].map((word) => `"${word}"`).join(', ');
 
-/** Without the invisible characters that can hide inside a word or a number. */
-const visible = (text: string) => text.normalize().replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/gu, '');
-
 // A hashtag needs a letter, so "#1" and the start of "#50% off" are ordinary text.
 const HASHTAG = /#(?=[\p{N}_]*\p{L})[\p{L}\p{M}\p{N}_]+/gu;
 /** Opens up hashtags such as #FlashSale, so that their words can be found. */
@@ -46,87 +44,6 @@ const openHashtags = (text: string) =>
   text.replace(HASHTAG, (tag) => tag.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' '));
 
 // Numbers
-
-// Every Bangla word here must be in the same Unicode form as the text it is compared with.
-const COUNT_WORDS = ([
-  ['hundreds?|শত|শো|শ', 2], ['k|thousands?|হাজার', 3], ['lakhs?|lacs?|লাখ|লক্ষ', 5],
-  ['millions?|মিলিয়ন', 6], ['crores?|কোটি', 7],
-] as [words: string, zeros: number][]).map(([words, zeros]) => [words.normalize(), zeros] as const);
-const PERCENT_WORDS = '%|٪|per\\s?cent|pct|শতাংশ|পার্সেন্ট|পারসেন্ট';
-const DIGITS = '\\p{Nd}+(?:,\\p{Nd}+)*(?:\\.\\p{Nd}+)?';
-// "1 000", but not the "2 100%" in "2 100% cotton bags", and no part of a longer number.
-const SPACED = '(?<!\\p{Nd}[,.]?)\\p{Nd}{1,3}(?: \\p{Nd}{3})+(?:\\.\\p{Nd}+)?'
-  + `(?!,?\\p{Nd}|[^\\S\\n]*(?:${PERCENT_WORDS}))`;
-const numberFinder = (digits: string) => new RegExp(`(?<number>${digits})(?:[^\\S\\n]*(?:`
-  + `(?<percent>${PERCENT_WORDS})|(?<count>${COUNT_WORDS.map(([words]) => words).join('|')})`
-  + '(?:ের|ে|টা|টি|ো)?(?![\\p{L}\\p{M}\\p{N}])))?', 'giu');
-const NUMBER = numberFinder(`${SPACED}|${DIGITS}`);
-/** Reads "15 256" as two numbers. */
-const NUMBER_APART = numberFinder(DIGITS);
-// Groups of three, or groups of two that end in three (1,20,000). Other commas make a list.
-const GROUPED = /^(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3})(?:\.\d+)?$/;
-// With spaces around it, a dash may join two different things: "1000 taka - 10% off".
-export const RANGE = /^(?:[\p{Pd}~]|\s+(?:to|থেকে)\s+)$/iu;
-
-export interface FoundNumber {
-  /** The same for every way to write the same number. A percentage ends in %. */
-  key: string;
-  start: number;
-  end: number;
-}
-
-/** Plain digits, with the decimal point moved to the right. */
-function plainNumber(written: string, zeros: number): string {
-  const [whole = '', fraction = ''] = written.replace(/[, ]/g, '').split('.');
-  const moved = fraction.padEnd(zeros, '0');
-  const left = (whole + moved.slice(0, zeros)).replace(/^0+(?=\d)/, '');
-  const right = moved.slice(zeros).replace(/0+$/, '');
-  return right ? `${left}.${right}` : left;
-}
-
-/** Full-width signs and digits in emoji boxes become ordinary ones. */
-export const readable = (text: string) => visible(text).normalize('NFKC').replace(/[\uFE0F\u20E3]/gu, '');
-
-/** The numbers in a text from `readable`. */
-export function numbersIn(text: string, finder = NUMBER): FoundNumber[] {
-  const found = [...text.matchAll(finder)].map((match) => {
-    const { number, percent, count } = match.groups!;
-    const zeros = count && COUNT_WORDS.find(([words]) => new RegExp(`^(?:${words})$`, 'iu').test(count))![1];
-    return {
-      number: toAsciiDigits(number!), start: match.index, end: match.index + match[0].length,
-      unit: percent ? '%' as const : zeros || undefined,
-      isWord: count !== undefined && count.toLowerCase() !== 'k',
-    };
-  });
-  // In "5-10%" and "2-3 thousand", the last word belongs to every number of the range.
-  for (let i = found.length - 2; i >= 0; i -= 1) {
-    const [one, next] = [found[i]!, found[i + 1]!];
-    if (RANGE.test(text.slice(one.end, next.start))) one.unit ??= next.unit;
-  }
-  const numbers: (FoundNumber & { isWord: boolean })[] = [];
-  for (const { number, start, end, unit, isWord } of found.toReversed()) {
-    const keys = (GROUPED.test(number) ? [number] : number.split(',')).map((one) =>
-      (unit === '%' ? `${plainNumber(one, 0)}%` : plainNumber(one, unit ?? 0)));
-    const next = numbers[0];
-    // "1 thousand 200" is one number. The second part must fit into the zeros of the first.
-    if (next && isWord && typeof unit === 'number' && /^\d+$/.test(number)
-      && /^\d+$/.test(next.key) && next.key.length <= unit && /^[^\S\n]+$/u.test(text.slice(end, next.start))) {
-      next.key = plainNumber(number, 0) + next.key.padStart(unit, '0');
-      next.start = start;
-      next.isWord = true;
-    } else {
-      numbers.unshift(...keys.map((key) => ({ key, start, end, isWord })));
-    }
-  }
-  return numbers;
-}
-
-/** Every number that the texts may mean. */
-export function numberKeys(texts: string[]): Set<string> {
-  // "iPhone 15 256 GB" holds 15 and 256, and "1 000 sold" holds 1000. Nobody can tell them apart.
-  return new Set(texts.map(readable).flatMap((text) =>
-    [...numbersIn(text), ...numbersIn(text, NUMBER_APART)]).map(({ key }) => key));
-}
 
 /** Every number that the owner gave for the ads. A label is the tool's wording, not an answer. */
 export function allowedNumbers(facts: Fact[]): Set<string> {
@@ -217,7 +134,6 @@ function claimProblems(
 
 // Language
 
-const NAMES: Record<Language, string> = { bangla: 'Bangla', english: 'English' };
 const LETTERS: Record<Language, RegExp> = {
   bangla: /\p{Script=Bengali}/u, english: /\p{Script=Latin}/u,
 };
@@ -237,11 +153,11 @@ function languageProblems(versions: Version[], { languages, facts }: CheckContex
   const problems: Problem[] = languages
     .filter((language) => !versions.some((version) => version.language === language))
     .map((language) => {
-      const detail = `The ${NAMES[language]} version is missing.`;
-      return { detail, forOwner: `${detail} Write it yourself before you publish in ${NAMES[language]}.` };
+      const detail = `The ${LANGUAGE_NAMES[language]} version is missing.`;
+      return { detail, forOwner: `${detail} Write it yourself before you publish in ${LANGUAGE_NAMES[language]}.` };
     });
   for (const { language, parts } of versions) {
-    const name = NAMES[language];
+    const name = LANGUAGE_NAMES[language];
     if (!languages.includes(language)) {
       const detail = `There is a ${name} version, but the ads are not in ${name}.`;
       problems.push({ detail, forOwner: `Do not use the ${name} version. You did not ask for ads in ${name}.` });
@@ -277,7 +193,7 @@ const lengthOf = (text: string) => [...graphemes.segment(text)].length;
 function lengthProblem(language: Language, part: string, text: string, limit: number): Problem[] {
   const length = lengthOf(text);
   if (length <= limit) return [];
-  const detail = `The ${part} of the ${NAMES[language]} version has ${length} characters. It may have at most ${limit}.`;
+  const detail = `The ${part} of the ${LANGUAGE_NAMES[language]} version has ${length} characters. It may have at most ${limit}.`;
   return [{ detail, forOwner: `${detail} Shorten it before you publish.` }];
 }
 
@@ -369,6 +285,8 @@ export function checkSet(ads: Ad[], stages: Stage[]): Issue[] {
 }
 
 const wordSet = (text: string) => new Set(visible(text).toLowerCase().match(WORDS) ?? []);
+/** The claim check gave no answer. A rewrite cannot fix that. */
+export const NOT_CHECKED = 'claims_not_checked';
 /** The rule of a scene that is nearly the same as an earlier one. */
 export const REPEATED_SCENE = 'repeated_scene';
 /** The share of all words of two texts that must be in both. Only a small change stays above it. */

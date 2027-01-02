@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { loadConfig } from '@anthropic-ai/sdk/core/credentials';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import {
-  BadOutputError, checkMaxSearches, ProviderError, RequestRefusedError, SearchUnavailableError,
+  BadOutputError, checkMaxSearches, PhotoRefusedError, ProviderError, RequestRefusedError, SearchUnavailableError,
   type ModelProvider, type ModelRequest, type SearchRequest, type SearchResult,
 } from './types.js';
 import { visibleLine } from '../output/text.js';
@@ -28,6 +28,8 @@ const SIGN_IN = 'You are not signed in to Claude. Run "ant auth login", or set A
   + 'to your API key, then try again.';
 const SEARCH_OFF = 'Web search is turned off for your Claude account. Somebody who manages the account '
   + 'can turn it on in the Claude Console settings, under Capabilities.';
+const PHOTO_REFUSED = 'The AI provider did not accept the photo. It may be too large. '
+  + 'Save a smaller JPG copy and give that one.';
 const MAX_TOKENS = 16000;
 const MAX_TITLE = 200;
 
@@ -72,6 +74,7 @@ export class ClaudeModel implements ModelProvider {
       }, { signal: req.signal });
     } catch (error) {
       if (unreadable) throw new BadOutputError('the answer was cut off or was not valid JSON');
+      if (images.length > 0 && isBadRequest(error)) throw new PhotoRefusedError(PHOTO_REFUSED, { cause: error });
       throw explain(error);
     }
 
@@ -268,6 +271,10 @@ function isOutOfCredit({ status, type, message }: InstanceType<typeof Anthropic.
   // An empty balance can arrive as an ordinary bad request, known only by its message.
   return status === 400 && message.includes('credit balance is too low');
 }
+
+/** With a photo in the request, this is most likely about the photo. The API does not say so clearly. */
+const isBadRequest = (error: unknown) => error instanceof Anthropic.APIError
+  && (error.status === 400 || error.status === 413) && !isOutOfCredit(error) && !isSignInProblem(error);
 
 /** The types of a 403 from the API itself, and not from a proxy or firewall on the way. */
 const NO_ACCESS: readonly (string | null)[] = [

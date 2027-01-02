@@ -8,7 +8,7 @@ import { commandIn, readAnswer, readPicks } from '../src/answers.js';
 import type { Deps } from '../src/deps.js';
 import { getFact, missingRequired, publicFacts, type Fact } from '../src/facts.js';
 import { runIntake } from '../src/intake.js';
-import { BadOutputError, ProviderError } from '../src/models/types.js';
+import { BadOutputError, PhotoRefusedError, ProviderError } from '../src/models/types.js';
 import { FakeModel } from '../src/models/fake.js';
 import { loadPlaybooks, type Playbooks } from '../src/playbooks.js';
 import { filePlanStore, type PlanState, type PlanStore } from '../src/state.js';
@@ -45,6 +45,11 @@ const turn = (...questions: ReturnType<typeof q>[]) => ({ questions, done: false
 const DONE = { questions: [], done: true };
 const found = (key: string, text: string, quote: string, canAppearInAds = false) =>
   ({ key, text, quote, canAppearInAds });
+
+/** The owner presses Ctrl-C when the script has no answer left. */
+class StoppingUi extends ScriptedUi {
+  override ask(question: string) { return super.ask(question).catch(() => { throw new StoppedError(); }); }
+}
 
 /** Runs an intake. By default, the idea and the photo are already dealt with. */
 async function intake(
@@ -200,8 +205,9 @@ describe('a turn', () => {
       questions: [turn(q('deliveryCost'), q('currency', 'Which money?')), DONE],
     }, { facts: without('currency', 'deliveryCost', 'deliveryPaidBy') });
     expect(ui.asked.map((question) => question.split('\n')[0]))
-      .toEqual(['Which money?', 'Who pays for delivery?', 'Ask deliveryCost?']);
+      .toEqual(['Which money?', 'Who pays for delivery?', 'What do you charge the customer for delivery?']);
     expect(get('deliveryPaidBy')?.text).toBe('customer');
+    expect(get('deliveryCost')).toMatchObject({ value: 6000, label: 'Delivery charge the customer pays' });
   });
 
   test('gives the model the facts, the gaps, the settings and the playbooks', async () => {
@@ -268,6 +274,44 @@ describe('answers', () => {
     expect(get('deliveryCost')).toBeUndefined();
   });
 
+  test.each([['customer', 'What do you charge the customer for delivery?', 'Delivery charge the customer pays'],
+    ['seller', 'What does it cost to deliver one order?', 'Delivery cost']])(
+    'the question about the delivery amount follows the payer: %s', async (payer, question, label) => {
+      const facts = without('deliveryCost', 'deliveryPaidBy');
+      // The payer is found out in the same turn, and then known from the start.
+      const late = await finished([payer === 'customer' ? 0 : 1, '60'],
+        { questions: [turn(q('deliveryCost', 'Delivery?')), DONE] }, { facts });
+      expect(late.ui.asked.at(-1)).toContain(question);
+      expect(late.get('deliveryCost')).toMatchObject({ label, value: 6000 });
+      if (payer === 'seller') return;
+      const known = await finished(['60'], { questions: [turn(q('deliveryCost', 'What does it cost you?')), DONE] },
+        { facts: [...facts, fact('deliveryPaidBy', payer)] });
+      expect(known.ui.asked[0]).toContain(question);
+      expect(known.ui.said.join()).not.toContain('What does it cost you?');
+      expect(known.model.calls[0]!.prompt).toContain(`- deliveryCost: ${label}.`);
+    });
+
+  test('a delivery amount from the first message waits until the payer is known', async () => {
+    const { get, ui } = await finished(['bags, delivery costs me 80', 'all', 0, '60'], {
+      idea: [{ facts: [found('deliveryCost', '80', '80'), found('product', 'x', 'bags')] }],
+      questions: [turn(q('deliveryCost')), DONE],
+    }, { idea: '', ideaRead: false, facts: without('deliveryCost', 'deliveryPaidBy', 'product') });
+    expect(ui.said.join()).not.toContain('$80.00');
+    expect(get('deliveryCost')).toMatchObject({ value: 6000 });
+    // Saved by an older version, before the payer was known.
+    const old = await finished([0, '60'], { questions: [turn(q('deliveryPaidBy')), DONE] },
+      { facts: without('deliveryPaidBy') });
+    expect(old.get('deliveryCost')).toMatchObject({ value: 6000 });
+  });
+
+  test('a wrong payer in the first message takes the delivery amount with it', async () => {
+    const { get } = await finished(['bags, I charge 80 for delivery', '1, 3', 1, '70'], {
+      idea: [{ facts: [found('product', 'x', 'bags'), found('deliveryPaidBy', 'customer', 'charge'),
+        found('deliveryCost', '80', '80')] }], questions: [turn(q('deliveryCost')), DONE],
+    }, { idea: '', ideaRead: false, facts: without('deliveryCost', 'deliveryPaidBy', 'product') });
+    expect(get('deliveryCost')).toMatchObject({ value: 7000, label: 'Delivery cost' });
+  });
+
   test('uses the assumed return rate only after the user agrees', async () => {
     const run = (...answers: (string | number)[]) => finished(['skip', ...answers],
       { questions: [turn(q('returnRate')), DONE] }, { facts: without('returnRate') });
@@ -332,6 +376,30 @@ describe('the photo', () => {
       .toBe(png.toString('base64'));
     expect(state.facts.filter((f) => f.key.startsWith('extra:')).map((f) => [f.text, f.source]))
       .toEqual([['Brass clasp', 'you']]);
+    expect(state.photoChecked).toBe(true);
+  });
+
+  test('a refused photo is asked for again, and nothing else is lost', async () => {
+    await writeFile(join(dir, 'small.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]));
+    const refused = () => new PhotoRefusedError('NOT ACCEPTED');
+    // Refused twice, and the owner tries to leave it out in between.
+    const { state, ui, model, get } = await finished(
+      [join(dir, 'bag.png'), join(dir, 'bag.png'), 'skip', join(dir, 'small.jpg'), 'all'],
+      { photo: [refused(), refused(), { details: ['Brown'] }], questions: [turn(q('photo')), DONE] }, noPhoto);
+    expect(ui.said.filter((line) => line.includes('NOT ACCEPTED'))).toHaveLength(2);
+    expect(get('photo')?.text).toBe('photo.jpg');
+    expect(model.calls.filter(({ label }) => label === 'photo')).toHaveLength(3);
+    for (const one of without('photo')) expect(state.facts).toContainEqual(one);
+  });
+
+  test('a stop after a refused photo asks for it again on resume, without another request', async () => {
+    const { run, id } = await intake(new StoppingUi([join(dir, 'bag.png')]),
+      { photo: [new PhotoRefusedError('NOT ACCEPTED')], questions: [turn(q('photo'))] }, noPhoto);
+    await expect(run).rejects.toThrow(StoppedError);
+    const ui = new ScriptedUi([join(dir, 'bag.png'), 'all']);
+    const model = new FakeModel({ photo: [{ details: ['Brown'] }], questions: [DONE] });
+    const state = await runIntake(await store.load(id), { model, ui, playbooks, store, now: () => new Date() });
+    expect(ui.asked[0]).toMatch(/photo/i);
     expect(state.photoChecked).toBe(true);
   });
 
@@ -504,6 +572,28 @@ describe('numbers in text that ads may show', () => {
       .toEqual(expect.arrayContaining(['bag 15', 'Mirpur 10', '10% off']));
   });
 
+  test.each(['You spend 450 on each bag. What makes it special?', 'প্রতি ব্যাগে ৪৫০ খরচ। বিশেষ কী?',
+    'You spend four hundred fifty on each. Why?', 'প্রতিটায় সাড়ে চারশো খরচ। কেন?', 'Of 5,000 for ads, who should see them?'])(
+    'an answer to the question "%s" stays private', async (question) => {
+      const { state, ui } = await finished(['Real leather'],
+        { questions: [turn(q('extra', question, true)), DONE] }, { facts: FULL });
+      expect(ui.asked).toEqual([question]);
+      expect(getFact(state.facts, 'extra:1')).toMatchObject({ text: 'Real leather', private: true });
+    });
+
+  test.each(['Why do people pay 1,000 for it?', 'দাম ১০০০ টাকা কেন?', 'Why do people pay 1 thousand for it?'])(
+    'an answer to "%s" may be used, because the number is public', async (question) => {
+      const { state, ui } = await finished(['Real leather'],
+        { questions: [turn(q('extra', question, true)), DONE] }, { facts: FULL });
+      expect(ui.asked[0]).toContain('may be used in the ads');
+      expect(publicFacts(state.facts).map(({ text }) => text)).toContain('Real leather');
+    });
+
+  test('the model is told to keep the figures of the owner out of every question', async () => {
+    const { model } = await finished([], { questions: [DONE] }, { facts: FULL });
+    expect(model.calls[0]!.prompt).toMatch(/Never write one of the owner's private figures[^.]*budget[^.]* into any question/);
+  });
+
   test.each(['skip', 'enough'])('%s at the check keeps a typed answer, but private', async (word) => {
     const { state, ui, model } = await finished(['Sold 450 so far', word], {
       questions: [turn(q('extra', 'Proof?', true)), DONE],
@@ -666,6 +756,20 @@ describe('TerminalUi', () => {
     const output = Object.assign(new PassThrough(), { isTTY });
     return { input, output, ui: new TerminalUi(input, output) };
   }
+
+  test('prints no control characters, and keeps what Bangla needs', async () => {
+    const { input, output, ui } = terminal(false);
+    input.end('ok\n1\n');
+    const evil = 'a\x1b[2Jb\u202Ec\u2066d\u2069e\x07f\x9bg\rh\ti\nj';
+    const joined = 'র\u200D্যাব ক\u09CD\u200Cষ';
+    ui.say(`${evil} ${joined}`);
+    await ui.ask(evil);
+    await ui.choose('Which?', [evil]);
+    const shown = String(output.read());
+    expect(shown).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/);
+    expect(shown.split('a[2Jbcdefgh\ti\nj')).toHaveLength(4);
+    expect(shown).toContain(joined);
+  });
 
   test('keeps every piped line for the next questions, then stops at the end', async () => {
     const { input, ui } = terminal(false);

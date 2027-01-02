@@ -85,8 +85,12 @@ Facts to collect: product, photo, price, margin, delivery cost, return rate, bud
 Every fact is stored with its source: **you**, **calculated**, **estimate**, **suggested** (by the tool, and left as it is by the user), **photo** or **web**.
 
 - Ads and captions may make product or offer claims only from **you** facts.
+- A goal that nobody gave is taken as orders. The approval screen and the plan say that it was assumed.
+- If the provider refuses the photo, the tool asks for another one and keeps everything else.
 - Details seen in the photo, such as colour, guide image prompts. They appear in ad text only after the user confirms them.
 - Web facts can shape strategy. They never become claims about the product.
+- The delivery amount is the shop's private cost, or the public charge when the customer pays. It is read only once the payer is known, and asked again when the payer changes.
+- An extra answer is sent with its question. If the question holds a number that no public fact gives, the answer stays private, also in older plans.
 
 ## Maths (code only)
 
@@ -125,7 +129,7 @@ Expected orders = total budget / expected cost per order.
 
 - **Under 20:** one campaign, one ad set, 3 ads.
 - **20 to 59:** two stages, one after the other. First test 3-4 ads, then put the remaining budget on the winners.
-- **60 or more:** test, scale, and a small stage for people who already showed interest. Up to 5 ads.
+- **60 or more:** test, scale, and a small stage for people who already showed interest. The plan tells the owner to choose a custom audience for it, and gives no interests. Up to 5 ads.
 
 These limits are starting values **(my call)**. They live in a playbook and can be edited. Code also enforces:
 
@@ -148,7 +152,7 @@ Ordered like Ads Manager: campaign, ad set, ad. Each major choice has a one-line
 - **Calendar:** organic posts and ads by day. It uses the captions of the ads first, then new posts.
 - **New posts:** each has a caption and an image prompt.
 - **Follow-up (phase 3):** replies to common Messenger and WhatsApp questions, an order confirmation and a follow-up message.
-- **Rules:** what to measure, and when to stop, continue or raise the budget. Code sets the numbers from break-even.
+- **Rules:** what to measure, and when to stop, continue or raise the budget. Code sets the numbers from break-even, and the wording follows the goal: orders, then messages with the orders from them, or the cost of reach for awareness, which gets no order forecast.
 
 In a later stage that reuses winning ads, the plan names the rule for choosing winners and supplies new variations to test beside them, so it still has 3-5 ads.
 
@@ -198,7 +202,7 @@ Choices made while building **(my call)**:
 - A cost the user enters comes before the playbook range. Past results still come first.
 - Web findings never allow a claim in an ad or post.
 - Posts never hold up the ads. A post that cannot be written is listed as missing.
-- Scale follows the test. The warm stage runs during the last days of scale and ends with it. The user picks the winners with the plan's rule, including its second measure, and waits only if that gives no answer. Then only the ads' later dates move.
+- Scale follows the test. The warm stage runs during the last days of scale and ends with it. The user picks the winners with the plan's rule, including its second measure, and waits only if that gives no answer. An ad that a stop rule has stopped is never a winner. Then only the ads' later dates move. The dates are never changed after approval. If the start has passed when a plan is finished or missing posts are offered, the screen says so.
 
 ## Results mode (phase 3)
 
@@ -216,9 +220,9 @@ The user enters spend, clicks, messages and orders, for the campaign or per ad. 
 - `checks`: code checks and the model claim check.
 - `models`: the provider interface and its adapters.
 - `playbooks`: loads and validates Markdown files.
-- `output`: terminal display and Markdown plan.
+- `output`: terminal display and Markdown plan. Control characters and text-direction overrides never reach the terminal.
 
-Plans are saved in `plans/<date>-<4 letters or digits>/` with `state.json`, `plan.md` and a copy of the photo.
+Plans are saved in `plans/<date>-<4 letters or digits>/` with `state.json`, `plan.md` and a copy of the photo. Where the system supports it, only the owner's account can open them.
 
 ### Model provider
 

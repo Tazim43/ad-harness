@@ -4,15 +4,17 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Deps } from './deps.js';
 import { missingPosts } from './calendar.js';
+import { dateInWords } from './dates.js';
 import { getFact } from './facts.js';
 import { runFlow } from './flow.js';
+import { withAcceptedPhoto } from './intake.js';
 import { BadOutputError, ProviderError, type ModelProvider } from './models/types.js';
 import { oneLine } from './output/text.js';
 import { PhotoError } from './photo.js';
 import { needsPlanFile, savePlan, showPlan } from './plan-file.js';
 import { PlaybookError } from './playbooks.js';
 import { findModel, findPlaybooks, showNoticeOnce } from './setup.js';
-import { filePlanStore, PlanError, type PlanState, type PlanStore } from './state.js';
+import { filePlanStore, localDate, PlanError, type PlanState, type PlanStore } from './state.js';
 import { askProblem, fixImage, picturesOf } from './steps/fix-image.js';
 import { StoppedError, TerminalUi, type Ui } from './ui.js';
 
@@ -112,7 +114,7 @@ class Session {
     const state = await this.store.create(deps.now());
     this.plan = state.id;
     this.release = await this.store.lock(state.id);
-    await runFlow(state, this.stoppable(deps));
+    this.sayIfLate(await runFlow(state, this.stoppable(deps)));
     return 0;
   }
 
@@ -128,12 +130,23 @@ class Session {
     }
     const deps = await this.deps();
     if (await this.signInMissing(deps.model)) return 1;
-    await runFlow(state, this.stoppable(deps));
+    this.sayIfLate(await runFlow(state, this.stoppable(deps)));
     return 0;
+  }
+
+  /** The dates of a plan stay as they were approved, so the owner must know when they no longer fit. */
+  private sayIfLate({ facts }: PlanState): void {
+    const start = getFact(facts, 'startDate')?.text;
+    const today = localDate((this.given.now ?? (() => new Date()))());
+    if (start === undefined || start >= today) return;
+    this.ui.say(`The planned start, ${dateInWords(start)}, has passed. Start when you are ready, and move the dates of `
+      + 'the campaigns by as many days.'
+      + (getFact(facts, 'postsPerWeek')?.value === 0 ? '' : ' Publish the posts in the same order, from today.'));
   }
 
   /** Writes the missing posts of a finished plan, if the owner clearly says yes. The rest stays as it is. */
   private async offerPosts(state: PlanState, missing: string[]): Promise<number> {
+    this.sayIfLate(state);
     const typed = await this.ui.ask(`Write the ${missing.length} missing ${missing.length === 1 ? 'post' : 'posts'} now? `
       + 'Type "yes" to write them. Anything else leaves the plan as it is.');
     if (!['yes', 'হ্যাঁ'.normalize()].includes(typed.normalize().trim().toLowerCase())) return 0;
@@ -162,9 +175,11 @@ class Session {
           `For example: ad-expert fix-image ${state.id} ${pictures[0]!.id}`].join('\n'));
       return 1;
     }
-    const deps = await this.deps();
-    if (await this.signInMissing(deps.model)) return 1;
-    await fixImage(state, this.stoppable(deps), picture.id, told || await askProblem(deps, picture));
+    const given = await this.deps();
+    if (await this.signInMissing(given.model)) return 1;
+    const deps = this.stoppable(given);
+    const problem = told || await askProblem(deps, picture);
+    await withAcceptedPhoto(state, deps, (current) => fixImage(current, deps, picture.id, problem));
     return 0;
   }
 

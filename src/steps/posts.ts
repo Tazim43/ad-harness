@@ -8,7 +8,7 @@ import type { PlanState } from '../state.js';
 import { languagesOf, photoDetails, photoOf, SCENE_FIELD, type Issue, type Language } from './ads.js';
 import { captionFields, versionsRule, type Caption } from './captions.js';
 import {
-  buyersBlock, problemsBlock, publicFactsBlock, sceneRules, text, writerSystem,
+  buyersBlock, problemsBlock, publicFactsBlock, sceneRules, writerSystem,
 } from './prompt-parts.js';
 
 /** What a post is for. None of them is to sell. */

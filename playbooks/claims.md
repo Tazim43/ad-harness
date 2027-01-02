@@ -114,6 +114,15 @@ claimWords:
     - ends today
     - ends tonight
     - hurry up
+    - hurry
+    - today only
+    - only today
+    - selling out
+    - sale ends
+    - শুধু আজ
+    - শুধু আজই
+    - শুধু আজকে
+    - শুধু আজকের
     - স্টক সীমিত
     - সীমিত স্টক
     - সীমিত স্টকের

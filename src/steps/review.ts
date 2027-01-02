@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { answerText } from '../answers.js';
 import type { Deps } from '../deps.js';
 import { getFact, isPlanningKey, offerNumbers, publicFacts, type Fact } from '../facts.js';
+import { aboutOrders, AWARENESS_WARNING, goalOf, reviewFigures, smallAwarenessBudget } from '../goal-texts.js';
 import { asData, askModel, DATA_RULE } from '../models/ask.js';
 import { breakEven, formatMoney, formatPercent } from '../money.js';
 import type { PlaybookName, Playbooks } from '../playbooks.js';
@@ -63,9 +64,6 @@ const OFFER_KEYS = ['price', 'productCost', 'margin', 'deliveryCost', 'returnRat
 export const guessedBreakEven = (facts: Fact[]) =>
   OFFER_KEYS.some((key) => getFact(facts, key)?.source === 'estimate');
 
-export const aboutOrders = (orders: number) => (orders === 0 ? 'less than one order'
-  : orders === 1 ? 'about 1 order' : `about ${orders} orders`);
-
 /** What one order costs in ads, as the start of a sentence that says where the figure is from. */
 export function costSentence({ basis, high }: ExpectedCost, money: (minor: number) => string): string {
   if (basis === 'past') return `Your past ads cost ${money(high)} for each order`;
@@ -120,7 +118,11 @@ function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): 
       + 'as the price, the offer or slow replies.');
   }
 
-  if (warnings.includes('tiny_budget')) {
+  const awareness = goalOf(facts) === 'awareness';
+  if (awareness) out.push(AWARENESS_WARNING);
+  if (warnings.includes('tiny_budget') && awareness) {
+    out.push(smallAwarenessBudget(money(getFact(facts, 'budget')!.value!)));
+  } else if (warnings.includes('tiny_budget')) {
     const orders = aboutOrders(expectedOrders);
     const budget = `Your budget of ${money(getFact(facts, 'budget')!.value!)}`;
     // The loss warning has already dealt with the cost of an order.
@@ -145,6 +147,7 @@ function figures(facts: Fact[], numbers: Numbers): string {
   const { expected } = numbers;
   const guess = { past: ' (from past results)', range: ' (an estimate)',
     ceiling: ' (an estimate: the cost per order the owner chose)' }[expected.basis];
+  const byGoal = reviewFigures(facts, money, numbers.expectedOrders, numbers.rules, numbers.stages);
   const lines = [
     `Price: ${money(offer.price)}`,
     `Total ad budget: ${money(getFact(facts, 'budget')!.value!)}`,
@@ -155,14 +158,11 @@ function figures(facts: Fact[], numbers: Numbers): string {
     `Expected ad cost per order${guess}: ${expected.low === expected.high
       ? money(expected.high) : `${money(expected.low)} to ${money(expected.high)}`}`,
     ...(expected.note ? [`Note: ${expected.note}`] : []),
-    `Expected orders from the budget (an estimate): ${numbers.expectedOrders}`,
+    byGoal.orders,
     ...numbers.stages.map((stage) => `Campaign "${stage.name}": ${money(stage.budget)} over `
       + `${stage.days} days, about ${money(stage.dailyBudget)} a day, ${stage.newAds} new ads`
       + (stage.winnerSlots ? ` beside ${stage.winnerSlots} earlier winners` : '')),
-    ...numbers.rules.map((rule) => `Rules for "${rule.stage}": stop an ad that has spent `
-      + `${money(rule.stopSpend)} without an order. After ${rule.judgeAfterOrders} orders, stop it `
-      + `if one order costs more than ${money(rule.stopCostPerOrder)}. After ${rule.raiseAfterOrders} `
-      + `orders below ${money(rule.raiseCostPerOrder)} each, raise the budget by ${rule.raiseByPercent}%.`),
+    ...byGoal.rules,
   ];
   return lines.join('\n');
 }

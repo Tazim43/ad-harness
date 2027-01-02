@@ -1,4 +1,5 @@
 import type { OfferNumbers } from './money.js';
+import { hasOtherNumber, numberKeys } from './numbers.js';
 
 /**
  * Where a fact came from. This decides what ads may say. "suggested" is a choice of the tool that the
@@ -98,11 +99,27 @@ export function marginConflict(facts: Fact[]): boolean {
   return price - cost !== margin;
 }
 
-/** What the ad writer may see: what the user said, under a public key or an extra one. */
-export function publicFacts(facts: Fact[]): Fact[] {
+const isExtra = ({ key }: Fact) => key.startsWith('extra:');
+const hasDigit = (text: string) => /\p{Nd}/u.test(text);
+
+/**
+ * True when the question of an extra answer gives a number that no fact for ads gives, such as a cost. The
+ * question is sent beside its answer, so such an answer must stay private.
+ */
+export function asksWithPrivateNumber(question: string, facts: Fact[]): boolean {
+  // Not from answers whose own question holds a number, because those may be private for that reason.
+  const sure = publicByKey(facts).filter((fact) => !isExtra(fact) || !hasDigit(fact.label));
+  return hasOtherNumber(question, numberKeys(sure.map(({ text }) => text)));
+}
+
+/** What the owner said under a public key or an extra one, and did not keep private. */
+function publicByKey(facts: Fact[]): Fact[] {
   const paidBy = getFact(facts, 'deliveryPaidBy');
   const customerPays = paidBy?.source === 'you' && paidBy.text === 'customer';
   return facts.filter((fact) => fact.source === 'you' && !fact.private
-    && (PUBLIC.has(fact.key) || fact.key.startsWith('extra:')
-      || (fact.key === 'deliveryCost' && customerPays)));
+    && (PUBLIC.has(fact.key) || isExtra(fact) || (fact.key === 'deliveryCost' && customerPays)));
 }
+
+/** What the ad writer and the web search may see. */
+export const publicFacts = (facts: Fact[]): Fact[] =>
+  publicByKey(facts).filter((fact) => !isExtra(fact) || !asksWithPrivateNumber(fact.label, facts));
