@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { calendarFor, newPostIds } from '../src/calendar.js';
 import type { Deps } from '../src/deps.js';
 import { runFlow } from '../src/flow.js';
 import type { ModelProvider } from '../src/models/types.js';
@@ -13,6 +14,7 @@ import { findModel, findPlaybooks } from '../src/setup.js';
 import { filePlanStore } from '../src/state.js';
 import { calculateNumbers } from '../src/steps/review.js';
 import { proposeQuestions } from '../src/steps/questions.js';
+import { POSTS_AT_ONCE } from '../src/steps/posts.js';
 import type { Stage } from '../src/structure.js';
 import { StoppedError, TerminalUi, type Ui } from '../src/ui.js';
 import { buildState, loadSamples, NO_PHOTO, SAMPLES_DIR, type Sample } from './samples.js';
@@ -39,21 +41,33 @@ export const saidYes = (typed: string) => typed.trim().toLowerCase() === 'yes';
 /** The research asks for one question, and reads the answer of each search. */
 const RESEARCH_CALLS = 1 + TOPICS.length;
 
+/** What one sample has to write. */
+interface Work { stages: Stage[]; newPosts: number }
+
+/** The requests that write the new posts, or that check all of them once. */
+const postCalls = (newPosts: number) => Math.ceil(newPosts / POSTS_AT_ONCE);
+
 /** The requests of one sample when nothing needs to be rewritten. */
-const usualCalls = (stages: Stage[]) => 4 + RESEARCH_CALLS + TOPICS.length + 2 * stages.length + 1;
+const usualCalls = ({ stages, newPosts }: Work) => 4 + RESEARCH_CALLS + TOPICS.length + 2 * stages.length + 1
+  + 2 * postCalls(newPosts);
 
 /**
  * The most calls one sample can make: the first questions, the research, buyers, review and strategy; ads and
  * captions for each campaign; then each ad and caption rewritten twice, with a new caption and a new
  * claim check each time; and every one of these tried three times. A search is never tried again.
  * The buyers and the strategy may each be asked once more without the web findings.
+ * The new posts are written and checked in groups, and each is rewritten twice. At worst, they are rewritten
+ * one at a time while no check gives an answer, so every group is checked again after each rewrite.
  */
-export function mostCalls(stages: Stage[]): number {
+export function mostCalls({ stages, newPosts }: Work): number {
   const ads = stages.reduce((sum, stage) => sum + stage.newAds, 0);
   const rewrites = 4 * ads;
   const newCaptions = 2 * ads;
   const claimChecks = rewrites + 1;
-  return (4 + RESEARCH_CALLS + 2 * stages.length + rewrites + newCaptions + claimChecks) * TRIES + 2 + TOPICS.length;
+  const postRewrites = 2 * newPosts;
+  const forPosts = postCalls(newPosts) + postRewrites + postCalls(newPosts) * (postRewrites + 1);
+  return (4 + RESEARCH_CALLS + 2 * stages.length + rewrites + newCaptions + claimChecks + forPosts) * TRIES
+    + 2 + TOPICS.length;
 }
 
 /** Counts the calls, searches included, and refuses to make more than the owner has agreed to. */
@@ -109,16 +123,19 @@ interface RunOptions {
   log: Log;
 }
 
-function numbersFor(sample: Sample, playbooks: Playbooks): Stage[] {
+/** Exported for the tests. */
+export function workOf(sample: Sample, playbooks: Playbooks): Work {
   const base = {
     version: 1 as const, id: '2000-01-01-aaaa', createdAt: new Date(0).toISOString(), step: 'intake' as const,
     idea: '', facts: [], optionalRounds: 0, intakeDone: false, acceptedLoss: false,
   };
-  const numbers = calculateNumbers(buildState(sample, base).facts, playbooks);
+  const { facts } = buildState(sample, base);
+  const numbers = calculateNumbers(facts, playbooks);
   if (numbers === 'need_cost_ceiling') {
     throw new Error('The samples need costPerOrderPercentOfPrice in playbooks/structure.md.');
   }
-  return numbers.stages;
+  const { stages } = numbers;
+  return { stages, newPosts: newPostIds(calendarFor(facts, stages)).length };
 }
 
 /** Writes questions.md and plan.md for one sample, in a folder with its name. */
@@ -130,7 +147,7 @@ export async function runSample(
   await rm(folder, { recursive: true, force: true });
   await mkdir(folder, { recursive: true });
 
-  const counted = countingModel(model, mostCalls(numbersFor(sample, playbooks)));
+  const counted = countingModel(model, mostCalls(workOf(sample, playbooks)));
   const logged: ModelProvider = {
     name: model.name,
     generate: (req) => {
@@ -213,8 +230,8 @@ export async function main(args: string[], deps: MainDeps = {}): Promise<number>
   const chosen = chooseSamples(await loadSamples(deps.samplesDir ?? SAMPLES_DIR), args);
   const playbooks = await findPlaybooks();
   const model = deps.model ?? await findModel();
-  const stages = chosen.map((sample) => numbersFor(sample, playbooks));
-  const total = (count: (of: Stage[]) => number) => stages.reduce((sum, of) => sum + count(of), 0);
+  const work = chosen.map((sample) => workOf(sample, playbooks));
+  const total = (count: (of: Work) => number) => work.reduce((sum, of) => sum + count(of), 0);
 
   log(`Samples to run: ${chosen.map(({ name }) => name).join(', ')}`);
   log(`Model: ${await modelName()}`);

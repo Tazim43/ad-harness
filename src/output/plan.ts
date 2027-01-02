@@ -1,3 +1,4 @@
+import { pendingPosts } from '../calendar.js';
 import { getFact } from '../facts.js';
 import type { PlanState } from '../state.js';
 import type { Review } from '../steps/review.js';
@@ -9,6 +10,7 @@ import {
   shareText, workingLines,
 } from './figures.js';
 import { checkSummary, issueBlock } from './issues.js';
+import { postsSection } from './posts.js';
 import { findingsSection, researchGap } from './research.js';
 import { inline } from './text.js';
 
@@ -17,26 +19,26 @@ const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n');
 const listed = (heading: string, items: string[]) =>
   (items.length === 0 ? [] : [heading, list(items)]);
 
-function header({ facts, id, ads = [] }: PlanState): string[] {
+function header({ facts, id, ads = [], posts = [] }: PlanState): string[] {
   const first = ads[0]?.id;
   const product = getFact(facts, 'product')?.text;
   return [
     `# ${product ? inline(product) : 'Ad plan'}`,
     `Date: ${id.slice(0, 10)}. Plan: ${id}.`,
     ...(first ? ['If a generated picture is wrong, get a better image prompt with this command, '
-      + `ending in the name of that ad: \`ad-expert fix-image ${id} ${inline(first)}\``] : []),
+      + `ending in the name of that ad${posts.length > 0 ? ' or new post' : ''}: \`ad-expert fix-image ${id} ${inline(first)}\``] : []),
   ];
 }
 
 function beforePublishing(state: PlanState): string[] {
-  const { review, ads = [], strategy, issues } = state;
+  const { review, ads = [], posts = [], strategy, issues } = state;
   const campaigns = strategy?.campaigns.map(({ stage }) => stage) ?? [];
   return [
     ...listed('## Warnings', (review?.warnings ?? []).map((one) => `**Warning:** ${inline(one)}`)),
     '## Before you publish',
-    ...checkSummary(ads, campaigns, issues),
+    ...checkSummary(ads, posts, campaigns, issues),
     list([
-      'Read every ad and caption yourself before you publish. The checks can miss things.',
+      `Read every ad${posts.length > 0 ? ', new post' : ''} and caption yourself before you publish. The checks can miss things.`,
       'Look at every picture. The product must look as it does in your photo.',
       NOT_GUARANTEED,
       'This file holds private figures, such as what the product costs you. Do not share it as it is.',
@@ -122,7 +124,16 @@ function measuringSection(state: PlanState, strategy: Strategy): string[] {
   ];
 }
 
-export function renderPlan(state: PlanState): string {
+/** Without posts that may still change, so that the file stays the same until all of them are done. */
+function withoutPending(state: PlanState): PlanState {
+  const pending = new Set(pendingPosts(state));
+  return pending.size === 0 ? state : { ...state,
+    posts: state.posts?.filter(({ id }) => !pending.has(id)),
+    issues: state.issues?.filter(({ adId }) => !pending.has(adId)) };
+}
+
+export function renderPlan(given: PlanState): string {
+  const state = withoutPending(given);
   const { strategy } = state;
   const gap = researchGap(state.research);
   return `${[
@@ -133,6 +144,7 @@ export function renderPlan(state: PlanState): string {
       ? [...numbersSection(state, strategy), ...campaignSections(state, strategy),
         ...measuringSection(state, strategy)]
       : [NO_STRATEGY]),
+    ...postsSection(state),
     ...(state.research ? findingsSection(state.research) : []),
     '## What was not done',
     list([...(gap ? [inline(gap)] : []), 'Nothing was published.']),

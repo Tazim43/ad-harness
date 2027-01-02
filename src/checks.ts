@@ -4,6 +4,7 @@ import { formatMoney, toAsciiDigits } from './money.js';
 import type { ClaimKind, Playbooks } from './playbooks.js';
 import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
+import type { Post } from './steps/posts.js';
 import type { Stage } from './structure.js';
 
 // Checks made by code. An issue goes to the writer, as `detail`, and into the plan, as `forOwner`.
@@ -365,4 +366,60 @@ export function checkSet(ads: Ad[], stages: Stage[]): Issue[] {
     }
   }
   return issues;
+}
+
+const wordSet = (text: string) => new Set(visible(text).toLowerCase().match(WORDS) ?? []);
+/** The rule of a scene that is nearly the same as an earlier one. */
+export const REPEATED_SCENE = 'repeated_scene';
+/** The share of all words of two texts that must be in both. Only a small change stays above it. */
+const NEARLY_ALL = 0.75;
+
+/** True when two texts have almost the same words, however they are ordered or punctuated. */
+function nearlySame(one: string, other: string): boolean {
+  if (plainAngle(one) === plainAngle(other)) return true;
+  const [a, b] = [wordSet(one), wordSet(other)];
+  const shared = [...a].filter((word) => b.has(word)).length;
+  const all = a.size + b.size - shared;
+  return all > 0 && shared / all >= NEARLY_ALL;
+}
+
+/** True when this holds for the versions of two captions in the same language. */
+const inSomeLanguage = (
+  one: Caption, other: Caption, holds: (a: Caption['versions'][number], b: Caption['versions'][number]) => boolean,
+) => one.versions.some((a) => other.versions.some((b) => a.language === b.language && holds(a, b)));
+
+const TEXT_PARTS = ['opening', 'body'] as const;
+
+/**
+ * Compares each new post with every earlier one and with the captions of the ads. The later post is the
+ * repeat. Short openings often look alike, so nearly the same opening counts only with such a body.
+ */
+export function checkPosts(posts: Post[], captions: Caption[]): Issue[] {
+  return posts.flatMap(({ id, scene, caption }, index) => {
+    const issues: Issue[] = [];
+    const add = (part: Issue['part'], rule: string, repeated: string) => issues.push({ adId: id, part, rule,
+      detail: `${repeated} Write something clearly different.`,
+      forOwner: `${repeated} Change it or leave this post out, so that people do not see the same thing twice.` });
+    const before = posts.slice(0, index);
+
+    const sameScene = before.find((one) => nearlySame(one.scene, scene));
+    if (sameScene) add('image', REPEATED_SCENE, `The scene is nearly the same as in ${sameScene.id}.`);
+
+    const sameText = before.find((one) => inSomeLanguage(caption, one.caption, (a, b) =>
+      TEXT_PARTS.every((part) => nearlySame(a[part], b[part]))));
+    if (sameText) add('caption', 'repeated_text', `The opening and the body are nearly the same as in ${sameText.id}.`);
+    else {
+      for (const part of TEXT_PARTS) {
+        const same = before.find((one) => inSomeLanguage(caption, one.caption, (a, b) =>
+          plainAngle(a[part]) === plainAngle(b[part])));
+        if (same) add('caption', `repeated_${part}`, `The ${part} is the same as in ${same.id}.`);
+      }
+    }
+
+    for (const part of TEXT_PARTS) {
+      const copied = captions.find((one) => inSomeLanguage(caption, one, (a, b) => nearlySame(a[part], b[part])));
+      if (copied) add('caption', 'copied_caption', `The ${part} is nearly the same as in the caption of the ad ${copied.adId}.`);
+    }
+    return issues;
+  });
 }

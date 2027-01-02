@@ -1,5 +1,5 @@
 import { addDays } from './dates.js';
-import { getFact } from './facts.js';
+import { getFact, type Fact } from './facts.js';
 import type { Finding } from './research.js';
 import type { PlanState } from './state.js';
 import type { Stage, StageName } from './structure.js';
@@ -89,19 +89,39 @@ export function buildCalendar(i: {
   return days;
 }
 
+/** The calendar for these answers and stages, or undefined for a plan from before the calendar. */
+export function calendarFor(facts: Fact[], stages: Stage[], events: Finding[] = []): CalendarDay[] | undefined {
+  const startDate = getFact(facts, 'startDate')?.text;
+  const postsPerWeek = getFact(facts, 'postsPerWeek')?.value;
+  if (startDate === undefined || postsPerWeek === undefined) return undefined;
+  return buildCalendar({
+    startDate, stages, postsPerWeek, events,
+    captionIds: stages.flatMap(({ name, newAds }) =>
+      Array.from({ length: newAds }, (_, index) => `${name}-${index + 1}`)),
+  });
+}
+
 /**
  * The calendar of a plan, or undefined for one without a strategy or from before the calendar. It is
  * not saved: everything it rests on is fixed once the strategy is approved. The captions are named
  * from the planned ads, not the written ones, so that a rewrite never moves a post.
  */
 export function planCalendar({ facts, strategy, research }: PlanState): CalendarDay[] | undefined {
-  const startDate = getFact(facts, 'startDate')?.text;
-  const postsPerWeek = getFact(facts, 'postsPerWeek')?.value;
-  if (!strategy || startDate === undefined || postsPerWeek === undefined) return undefined;
-  const { stages } = strategy.numbers;
-  return buildCalendar({
-    startDate, stages, postsPerWeek, events: research?.findings ?? [],
-    captionIds: stages.flatMap(({ name, newAds }) =>
-      Array.from({ length: newAds }, (_, index) => `${name}-${index + 1}`)),
-  });
+  return strategy && calendarFor(facts, strategy.numbers.stages, research?.findings);
+}
+
+/** The posts that the ad captions do not cover. They need a caption and a picture of their own. */
+export const newPostIds = (days: CalendarDay[] | undefined): string[] =>
+  (days ?? []).flatMap(({ post }) => (post?.kind === 'new' ? [post.id] : []));
+
+/** New posts that are still to be written or checked. None for a finished plan. */
+export const pendingPosts = (state: PlanState): string[] =>
+  (state.step !== 'posts' ? [] : state.postsToWrite ?? newPostIds(planCalendar(state)));
+
+/** New posts that could not be written. None for a plan that was finished before there were new posts. */
+export function missingPosts(state: PlanState): string[] {
+  const { posts } = state;
+  if (!posts) return [];
+  const there = new Set([...posts.map(({ id }) => id), ...pendingPosts(state)]);
+  return newPostIds(planCalendar(state)).filter((id) => !there.has(id));
 }

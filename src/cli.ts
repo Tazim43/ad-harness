@@ -3,23 +3,24 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Deps } from './deps.js';
+import { missingPosts } from './calendar.js';
 import { getFact } from './facts.js';
 import { runFlow } from './flow.js';
 import { BadOutputError, ProviderError, type ModelProvider } from './models/types.js';
 import { oneLine } from './output/text.js';
 import { PhotoError } from './photo.js';
-import { showPlan } from './plan-file.js';
+import { needsPlanFile, savePlan, showPlan } from './plan-file.js';
 import { PlaybookError } from './playbooks.js';
 import { findModel, findPlaybooks, showNoticeOnce } from './setup.js';
 import { filePlanStore, PlanError, type PlanState, type PlanStore } from './state.js';
-import { askProblem, fixImage } from './steps/fix-image.js';
+import { askProblem, fixImage, picturesOf } from './steps/fix-image.js';
 import { StoppedError, TerminalUi, type Ui } from './ui.js';
 
 const HELP = `Ad Expert plans Facebook and Instagram ads with you.
 
   ad-expert new                     Start a plan
   ad-expert resume <plan>           Continue a plan
-  ad-expert fix-image <plan> <ad>   Get a better image prompt for one ad
+  ad-expert fix-image <plan> <ad>   Get a better image prompt for one ad or new post
   ad-expert help                    Show this help
 
 Press Ctrl-C to stop at any time. Your answers are saved.
@@ -43,7 +44,7 @@ export async function main(argv: string[], deps: Partial<Deps> = {}): Promise<nu
   try {
     return await session.run(argv);
   } catch (error) {
-    return session.report(error);
+    return await session.report(error);
   } finally {
     process.off('SIGINT', onInterrupt);
     await session.release();
@@ -90,11 +91,15 @@ class Session {
     }
   }
 
-  report(error: unknown): number {
+  async report(error: unknown): Promise<number> {
     const { ui, plan } = this;
     const known = FOR_OWNER.some((type) => error instanceof type);
     ui.say(`\n${known ? (error as Error).message : 'Something went wrong that this tool did not expect.'}`);
-    if (plan) {
+    const state = plan && await this.store.load(plan).catch(() => undefined);
+    if (state && state.step === 'posts' && !needsPlanFile(state, this.store)) {
+      ui.say(`Your ads are ready: ${this.store.planFile(state.id)}\nThe new posts are not finished. `
+        + `To get the posts, type: ad-expert resume ${state.id}`);
+    } else if (plan) {
       ui.say(`Your work is saved in ${this.store.dir(plan)}\nTo continue, type: ad-expert resume ${plan}`);
     }
     return error instanceof StoppedError ? 130 : 1;
@@ -116,7 +121,9 @@ class Session {
     if (!state) return 1;
     if (state.step === 'done') {
       // Needs no AI, so broken settings or a missing sign-in must not hide a finished plan.
-      await showPlan(state, this);
+      const shown = await showPlan(state, this);
+      const missing = missingPosts(shown);
+      if (missing.length > 0) return this.offerPosts(shown, missing);
       return 0;
     }
     const deps = await this.deps();
@@ -125,24 +132,39 @@ class Session {
     return 0;
   }
 
+  /** Writes the missing posts of a finished plan, if the owner clearly says yes. The rest stays as it is. */
+  private async offerPosts(state: PlanState, missing: string[]): Promise<number> {
+    const typed = await this.ui.ask(`Write the ${missing.length} missing ${missing.length === 1 ? 'post' : 'posts'} now? `
+      + 'Type "yes" to write them. Anything else leaves the plan as it is.');
+    if (!['yes', 'হ্যাঁ'.normalize()].includes(typed.normalize().trim().toLowerCase())) return 0;
+    const deps = await this.deps();
+    if (await this.signInMissing(deps.model)) return 1;
+    const next = await savePlan({ ...state, step: 'posts', postsToWrite: missing }, state, this);
+    await runFlow(next, this.stoppable(deps));
+    return 0;
+  }
+
   private async fixImage(id: string | undefined, adId: string | undefined, told: string): Promise<number> {
     const { ui } = this;
     const state = await this.open(id);
     if (!state) return 1;
-    const { ads = [] } = state;
-    const ad = ads.find((one) => one.id === adId);
-    if (!ad) {
-      const wrong = adId === undefined ? 'Please name the ad.' : `This plan has no ad "${oneLine(adId)}".`;
-      ui.say(ads.length === 0
+    const pictures = picturesOf(state);
+    const picture = pictures.find((one) => one.id === adId);
+    if (!picture) {
+      const kinds = (word: string) =>
+        (pictures.some(({ kind }) => kind === 'post') ? `ad${word} or new post${word}` : `ad${word}`);
+      const wrong = adId === undefined ? `Please name the ${kinds('')}.`
+        : `This plan has no ${kinds('')} "${oneLine(adId)}".`;
+      ui.say(pictures.length === 0
         ? `This plan has no ads yet. To continue it, type: ad-expert resume ${state.id}`
-        : [`${wrong} It has these ads:`,
-          ...ads.map((one) => `  ${one.id}  ${oneLine(one.angle)}`),
-          `For example: ad-expert fix-image ${state.id} ${ads[0]!.id}`].join('\n'));
+        : [`${wrong} It has these ${kinds('s').replace(' or ', ' and ')}:`,
+          ...pictures.map(({ id: name, about }) => `  ${name}  ${oneLine(about)}`),
+          `For example: ad-expert fix-image ${state.id} ${pictures[0]!.id}`].join('\n'));
       return 1;
     }
     const deps = await this.deps();
     if (await this.signInMissing(deps.model)) return 1;
-    await fixImage(state, this.stoppable(deps), ad.id, told || await askProblem(deps, ad));
+    await fixImage(state, this.stoppable(deps), picture.id, told || await askProblem(deps, picture));
     return 0;
   }
 

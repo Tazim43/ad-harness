@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
-  chooseSamples, countingModel, main, mostCalls, runSample, saidYes,
+  chooseSamples, countingModel, main, mostCalls, runSample, saidYes, workOf,
 } from '../evals/run.js';
 import { buildState, loadSamples, SAMPLES_DIR, type Sample } from '../evals/samples.js';
 import { getFact } from '../src/facts.js';
 import type { ModelProvider, ModelRequest, SearchRequest } from '../src/models/types.js';
 import { MAX_SEARCHES, TOPICS } from '../src/research.js';
 import { PlanStateSchema, type PlanState } from '../src/state.js';
+import { PURPOSES } from '../src/steps/posts.js';
 import { calculateNumbers, type Numbers } from '../src/steps/review.js';
 import { ScriptedUi } from '../src/ui.js';
 import { PNG, playbooks } from './plan-fixtures.js';
@@ -33,6 +34,8 @@ const base: PlanState = {
 };
 const numbersOf = (sample: Sample) =>
   calculateNumbers(buildState(sample, base).facts, playbooks) as Numbers;
+
+const daily = (sample: Sample): Sample => ({ ...sample, facts: { ...sample.facts, postsPerWeek: '7' } });
 
 const ANGLES = ['Work', 'Gift', 'Travel', 'Home', 'Study'];
 const BANGLA = ['অফিস', 'উপহার', 'ভ্রমণ', 'বাড়ি', 'পড়াশোনা'];
@@ -97,6 +100,15 @@ function preparedModel(sample: Sample): ModelProvider & { calls: (ModelRequest<u
           return { ads };
         }
         case 'captions': return { captions: written.map(caption) };
+        case 'posts':
+          return { posts: [...new Set(req.prompt.match(/\bpost-\d+/g))].map((id) => {
+            const { adId: _, ...text } = caption(id);
+            const place = id.replace('post-', 'place');
+            return { id, purpose: PURPOSES[0], scene: `${place} ${place}a ${place}b.`, ...text,
+              versions: text.versions.map((one) => ({ ...one,
+                opening: `${(one.language === 'bangla' ? BANGLA : ANGLES)[Number(id.slice(5))]}?`,
+                body: `${(one.language === 'bangla' ? BANGLA : ANGLES)[Number(id.slice(5))]}.` })) };
+          }) };
         case 'claims': return { issues: [] };
         default: throw new Error(`No prepared answer for "${req.label}"`);
       }
@@ -168,12 +180,22 @@ describe('a run', () => {
       expect(plan).toContain('The checks found no problem');
       expect(await readFile(join(out, name, 'questions.md'), 'utf8')).toContain('Who bought last?');
       expect(calls).toBe(model.calls.length);
-      expect(calls).toBeLessThanOrEqual(mostCalls(numbersOf(sample).stages));
+      expect(calls).toBeLessThanOrEqual(mostCalls(workOf(sample, playbooks)));
       expect(model.calls.filter((call) => 'maxSearches' in call)).toHaveLength(TOPICS.length);
       expect(plan).not.toContain('No web research was done');
       // No photo in the sample, so none is sent.
       expect(model.calls.flatMap((call) => ('images' in call ? call.images ?? [] : []))).toEqual([]);
     });
+
+  test('writes the new posts of a sample that needs them', async () => {
+    const sample = daily(samples.find(({ name }) => name === 'handmade-gift')!);
+    const out = await folder();
+    const model = preparedModel(sample);
+    const { calls } = await runSample(sample, { model, playbooks, outDir: out, log: () => {} });
+    expect(model.calls.filter(({ label }) => label === 'posts')).toHaveLength(1);
+    expect(calls).toBeLessThanOrEqual(mostCalls(workOf(sample, playbooks)));
+    expect(await readFile(join(out, sample.name, 'plan.md'), 'utf8')).toContain('### New post post-4');
+  });
 
   test('the first questions see only what the idea tells', async () => {
     const sample = samples.find(({ name }) => name === 'clothing')!;
@@ -226,12 +248,26 @@ describe('choosing and counting', () => {
   });
 
   test('the highest number allows for retries and rewrites of every ad', () => {
-    const { stages } = numbersOf(samples.find(({ name }) => name === 'handmade-gift')!);
+    const work = workOf(samples.find(({ name }) => name === 'handmade-gift')!, playbooks);
     // One campaign with 3 ads: 6 first requests, 6 ad and 6 caption rewrites,
     // 6 new captions and 12 more claim checks, each tried up to 3 times. The research adds one
     // question and 5 readings, also tried up to 3 times, and 5 searches that are never repeated.
     // The buyers and the strategy may each be asked once more without the web findings.
-    expect(mostCalls(stages)).toBe((4 + 2 + 1 + 6 + 6 + 6 + 12 + 1 + 5) * 3 + 5 + 2);
+    expect(work.newPosts).toBe(0);
+    expect(mostCalls(work)).toBe((4 + 2 + 1 + 6 + 6 + 6 + 12 + 1 + 5) * 3 + 5 + 2);
+  });
+
+  test('the highest number also allows for the new posts', () => {
+    const sample = samples.find(({ name }) => name === 'handmade-gift')!;
+    const work = workOf(daily(sample), playbooks);
+    // 7 days with a post each. The 3 ad captions fill 3 of them, so 4 posts are new.
+    expect(work.newPosts).toBe(4);
+    // 1 request for the 4 posts, 2 rewrites of each, and a claim check at first and after each
+    // rewrite: 1 + 8 + 9 = 18, each tried up to 3 times.
+    expect(mostCalls(work) - mostCalls({ ...work, newPosts: 0 })).toBe(54);
+    // 6 posts are written in 2 requests and checked in 2. At worst, one post is rewritten at a time and
+    // no check gives an answer, so both groups are checked 1 + 12 times: 2 + 12 + 2 x 13 = 40.
+    expect(mostCalls({ ...work, newPosts: 6 }) - mostCalls({ ...work, newPosts: 0 })).toBe(120);
   });
 });
 
@@ -264,7 +300,7 @@ describe('the command', () => {
     expect(screen.text()).toContain('clothing');
     expect(screen.text()).not.toContain('home-food');
     expect(screen.text()).toContain('claude-opus-5-6');
-    expect(screen.text()).toContain(String(mostCalls(numbersOf(samples[0]!).stages)));
+    expect(screen.text()).toContain(String(mostCalls(workOf(samples[0]!, playbooks))));
     expect(screen.text()).toContain(`Web searches: never more than ${MAX_SEARCHES}.`);
     expect(screen.text()).toContain('Nothing was sent');
   });

@@ -12,7 +12,8 @@ import { calculateNumbers, currencyOf } from './review.js';
 
 /** Everything that rests on an approved strategy. */
 export const WITHOUT_ADS = {
-  approvedAt: undefined, ads: undefined, captions: undefined, issues: undefined,
+  approvedAt: undefined, ads: undefined, captions: undefined, posts: undefined, postsToWrite: undefined,
+  issues: undefined,
 } satisfies Partial<PlanState>;
 
 /**
@@ -104,8 +105,8 @@ export async function changeFact(state: PlanState, deps: Deps): Promise<PlanStat
     deps.ui.say('Nothing was changed.');
     return state;
   }
-  // Nothing else in the plan rests on these, so everything else stays.
-  if (isPlanningKey(fact.key)) return { ...state, facts: setFact(state.facts, fact) };
+  // Only the new posts rest on these, so everything else stays.
+  if (isPlanningKey(fact.key)) return { ...state, posts: undefined, facts: setFact(state.facts, fact) };
   sayWhatIsLost(state, deps.ui);
   const next = withNewAnswer(state, fact);
   sayIfCostIsNew(state, next, deps.ui);

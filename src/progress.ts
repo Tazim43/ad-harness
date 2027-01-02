@@ -15,6 +15,8 @@ const DOING: Record<string, string> = {
   claims: 'Checking every claim.',
   'rewrite-ad': 'Fixing an ad that did not pass the checks.',
   'rewrite-caption': 'Fixing a caption that did not pass the checks.',
+  posts: 'Writing new posts for the calendar.',
+  'rewrite-post': 'Fixing a post that did not pass the checks.',
   'fix-image': 'Writing a better image prompt.',
 };
 

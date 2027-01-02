@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { answerText } from '../answers.js';
 import { publicFacts, type Fact } from '../facts.js';
+import { FIXED_IMAGE_TEXT } from '../image-prompt.js';
 import { asData, askModel, ATTEMPTS, DATA_RULE } from '../models/ask.js';
 import { BadOutputError, type ModelProvider, type ModelRequest } from '../models/types.js';
 import type { PlaybookName, Playbooks } from '../playbooks.js';
@@ -101,13 +102,13 @@ ${asData('buyers', review?.buyers ?? [])}
 ${asData('worries', (review?.objections ?? []).map(({ objection }) => objection))}`;
 }
 
-// Shared by the ad writer and the caption writer
+// Shared by the writers of ads, captions and posts
 
 const NAMES: Record<Language, string> = { bangla: 'Bangla', english: 'English' };
 export const nameLanguages = (languages: Language[]) =>
   languages.map((language) => NAMES[language]).join(' and ');
 
-/** The instructions that the ad writer and the caption writer share. */
+/** The instructions that all writers share. */
 export function writerSystem(
   role: string, languages: Language[], names: PlaybookName[], playbooks: Playbooks,
 ): string {
@@ -131,6 +132,12 @@ Wording:
 
 ${names.map((name) => `# Playbook: ${name}\n${playbooks.text[name]}`).join('\n\n')}`;
 }
+
+/** What every new scene must keep to. `what` names what it must fit, such as "this post". */
+export const sceneRules = (what: string) => `- "scene" is in English, for an image generator. It covers the setting, the light, the layout, where the empty space for text is, and the image shape. It fits ${what}, and the camera angle of the attached photo.
+- The tool puts this in front of every scene, so do not repeat or contradict it: "${FIXED_IMAGE_TEXT}"
+- The scene asks for no added writing. Never ask for a picture without any writing, because the product's own label and text must stay.
+- The scene never adds a feature, part, accessory or packaging to the product, and never asks for fake reviews, star ratings or before-and-after pictures.`;
 
 /** A list with exactly one entry for each language. */
 export function oneForEach<T extends { language: Language }>(

@@ -8,8 +8,9 @@ import {
   buyersBlock, nameLanguages, oneForEach, problemsBlock, publicFactsBlock, text, writerSystem,
 } from './prompt-parts.js';
 
-/** The text of a normal post that shows the picture of one ad. */
+/** The text of a normal post that shows the picture of one ad, or of a new post. */
 export interface Caption {
+  /** The ad or the new post. */
   adId: string;
   versions: {
     language: Language;
@@ -21,13 +22,16 @@ export interface Caption {
   factsUsed: string[];
 }
 
-function captionFields(languages: Language[]) {
+/** `step` says what the call to action should be. */
+export function captionFields(
+  languages: Language[], step = 'One clear step that fits how the shop takes orders',
+) {
   return {
     versions: oneForEach(languages, z.object({
       language: z.enum(languages),
       opening: text,
       body: text,
-      callToAction: text.describe('One clear step that fits how the shop takes orders'),
+      callToAction: text.describe(step),
       hashtags: z.array(text).describe('Each starts with # and has no spaces'),
     })),
     factsUsed: z.array(text).describe('Keys of the facts that the text relies on'),
@@ -38,8 +42,10 @@ const captionSystem = (languages: Language[], playbooks: Playbooks) => writerSys
   'You write captions for normal posts. Each post shows the picture of one ad, to people who stopped to look.',
   languages, ['captions', 'claims', 'meta-policy'], playbooks);
 
-const captionRules = (languages: Language[], { limits }: Playbooks) => `Each caption:
-- "versions" holds exactly one version for each language: ${nameLanguages(languages)}. Each has an opening line, a body, a call to action and hashtags, with at most ${limits.caption} characters in all. Good captions are far shorter.
+export const versionsRule = (languages: Language[], { limits }: Playbooks) => `"versions" holds exactly one version for each language: ${nameLanguages(languages)}. Each has an opening line, a body, a call to action and hashtags, with at most ${limits.caption} characters in all. Good captions are far shorter.`;
+
+const captionRules = (languages: Language[], playbooks: Playbooks) => `Each caption:
+- ${versionsRule(languages, playbooks)}
 - It does not repeat the ad text: no sentence, opening or headline from it, also not in other words. Tell something the ad had no room for.
 - The call to action is a sentence in the post, not the button of the ad. It fits the place where people order.`;
 

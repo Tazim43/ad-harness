@@ -1,8 +1,9 @@
 import type { Deps } from './deps.js';
+import { pendingPosts } from './calendar.js';
 import { askCostCeiling, askPlanning, runIntake } from './intake.js';
 import { BadOutputError } from './models/types.js';
-import { savePlan, showPlan } from './plan-file.js';
-import { checkAndFix, produceAds } from './produce.js';
+import { needsPlanFile, savePlan, showPlan } from './plan-file.js';
+import { checkAndFix, checkAndFixPosts, produceAds, producePosts } from './produce.js';
 import { withProgress } from './progress.js';
 import { runResearch } from './research.js';
 import type { PlanState, Step } from './state.js';
@@ -73,8 +74,15 @@ const STEPS: Record<Exclude<Step, 'done'>, DoStep> = {
 
   ads: async (state, deps) => ({ ...await produceAds(state, deps), step: 'checks' }),
 
-  checks: async (state, deps) =>
-    savePlan({ ...await checkAndFix(state, deps), step: 'done' }, undefined, deps),
+  checks: async (state, deps) => ({ ...await checkAndFix(state, deps), step: 'posts', planUnwritten: true }),
+
+  // After the ads have passed, so that a stop here repeats nothing of theirs and leaves them in plan.md.
+  posts: async (state, deps) => {
+    const ready = pendingPosts(state).length > 0 && needsPlanFile(state, deps.store)
+      ? await savePlan(state, undefined, deps) : state;
+    const done = await checkAndFixPosts(await producePosts(ready, deps), deps);
+    return savePlan({ ...done, step: 'done' }, undefined, deps);
+  },
 };
 
 /** The steps between the questions and the approval. After it, the dates of a plan stay as they are. */

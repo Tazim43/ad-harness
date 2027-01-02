@@ -8,7 +8,7 @@ const LANGUAGE_NAMES: Record<Language, string> = { bangla: 'Bangla', english: 'E
 
 const copyBlock = (label: string, text: string) => [`**${label}**`, fenced(text)];
 
-function captionBlocks(caption: Caption | undefined): string[] {
+export function captionBlocks(caption: Caption | undefined): string[] {
   if (!caption) return ['No caption has been written for this ad.'];
   return caption.versions.flatMap(({ language, opening, body, callToAction, hashtags }) =>
     copyBlock(`Caption (${LANGUAGE_NAMES[language]})`,
