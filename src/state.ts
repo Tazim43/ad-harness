@@ -1,7 +1,9 @@
 import { randomInt } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { CORE_KEYS } from './facts.js';
 import { loadPhoto } from './photo.js';
 import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
@@ -56,9 +58,13 @@ const NumbersSchema: z.ZodType<Numbers> = z.strictObject({
   })),
 });
 
-const ReviewSchema: z.ZodType<Review> = z.strictObject({
+const BUYERS_FIELDS = {
   buyers: z.array(z.strictObject({ who: z.string(), why: z.string() })),
   objections: z.array(z.strictObject({ objection: z.string(), answer: z.string() })),
+};
+
+const ReviewSchema: z.ZodType<Review> = z.strictObject({
+  ...BUYERS_FIELDS,
   concerns: z.array(z.string()),
   warnings: z.array(z.string()),
 });
@@ -139,14 +145,28 @@ export const PlanStateSchema = z.strictObject({
   photoChecked: z.boolean().optional(),
   /** Core keys and extra questions the user chose not to answer. */
   skipped: z.array(z.string()).optional(),
+  /** Answers to ask for again, because a changed answer made the old ones wrong. */
+  askAgain: z.array(z.enum(CORE_KEYS)).optional(),
+  /** Keys of answers with a number, until the user says whether they fit the new price or currency. */
+  recheck: z.array(z.string()).optional(),
+  /** The first half of the review, until the whole review is there. */
+  buyersFound: z.strictObject(BUYERS_FIELDS).optional(),
   review: ReviewSchema.optional(),
   strategy: StrategySchema.optional(),
+  /** What the user wants changed in the strategy, until the new strategy is there. */
+  strategyChange: z.string().optional(),
+  /** The changes that the user asked for and that are in the strategy. */
+  strategyRequests: z.array(z.string()).optional(),
+  /** Such changes that were lost when the strategy was written from the start. */
+  lostRequests: z.array(z.string()).optional(),
   /** When the user approved the strategy. No ad is written before that. */
   approvedAt: z.iso.datetime().optional(),
   ads: z.array(AdSchema).optional(),
   captions: z.array(CaptionSchema).optional(),
   /** Problems that are still there after the rewrites. */
   issues: z.array(IssueSchema).optional(),
+  /** plan.md is missing or older than this state, because it has not been written yet. */
+  planUnwritten: z.boolean().optional(),
 });
 export type PlanState = z.infer<typeof PlanStateSchema>;
 
@@ -160,6 +180,15 @@ export interface PlanStore {
   save(s: PlanState): Promise<void>;
   load(id: string): Promise<PlanState>;
   dir(id: string): string;
+  /** The names of all saved plans, oldest first. */
+  list(): Promise<string[]>;
+  /** Where the finished plan is, or will be. */
+  planFile(id: string): string;
+  writePlan(id: string, markdown: string): Promise<void>;
+  /** The text of plan.md, or undefined if there is none. */
+  readPlan(id: string): Promise<string | undefined>;
+  /** Copies plan.md to the next free plan-old-N.md. Gives its path, or undefined if there is such a copy. */
+  keepOldPlan(id: string): Promise<string | undefined>;
   /**
    * Copies the photo into the plan folder and gives the name of the copy. `sourcePath` may be what
    * the user typed or the path from loadPhoto. Throws PhotoError or PlanError.
@@ -270,5 +299,45 @@ export function filePlanStore(root: string): PlanStore {
     return name;
   }
 
-  return { create, save, load, dir, attachPhoto };
+  async function list(): Promise<string[]> {
+    try {
+      const entries = await readdir(root, { withFileTypes: true });
+      // A link could lead out of root, so only real folders count.
+      return entries.filter((entry) => entry.isDirectory() && ID.test(entry.name))
+        .map(({ name }) => name).sort();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  const planFile = (id: string) => join(dir(id), 'plan.md');
+
+  async function readPlan(id: string): Promise<string | undefined> {
+    try {
+      return await readFile(planFile(id), 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw error;
+    }
+  }
+
+  async function keepOldPlan(id: string): Promise<string | undefined> {
+    for (let number = 1; ; number += 1) {
+      const copy = join(dir(id), `plan-old-${number}.md`);
+      try {
+        await copyFile(planFile(id), copy, constants.COPYFILE_EXCL);
+        return copy;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        // Kept already, when writing the new file failed right after the copy.
+        if ((await readFile(copy)).equals(await readFile(planFile(id)))) return undefined;
+      }
+    }
+  }
+
+  return {
+    create, save, load, dir, attachPhoto, list, planFile, readPlan, keepOldPlan,
+    writePlan: (id, markdown) => writeAtomic(planFile(id), markdown),
+  };
 }

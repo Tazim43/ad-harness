@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -29,6 +29,14 @@ describe('filePlanStore', () => {
     });
     expect(store.dir(state.id)).toBe(join(root, state.id));
     expect(await store.load(state.id)).toEqual(state);
+  });
+
+  test('lists only real plan folders', async () => {
+    expect(await store.list()).toEqual([]);
+    const { id } = await store.create(now);
+    await mkdir(join(root, 'notes'));
+    await symlink(temp, join(root, '2027-01-02-link'));
+    expect(await store.list()).toEqual([id]);
   });
 
   test('round-trips a state and leaves no .tmp file', async () => {

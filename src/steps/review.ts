@@ -207,7 +207,9 @@ const concernsSchema = z.object({
 });
 
 /** Who buys and what stops them. The ads build on this, so the request holds no private fact. */
-function findBuyers({ model, playbooks }: Deps, state: PlanState) {
+export function findBuyers(
+  { model, playbooks }: Deps, state: PlanState,
+): Promise<Pick<Review, 'buyers' | 'objections'>> {
   return askModel(model, {
     label: 'buyers',
     system: plannerSystem('Say who is likely to buy this product, and what may stop them.',
@@ -223,7 +225,7 @@ Give the likely buyers and what may stop them from ordering.`,
 /** Who buys, what stops them, and what is weak. Warnings about the numbers come from code. */
 export async function writeReview(deps: Deps, state: PlanState, numbers: Numbers): Promise<Review> {
   const fromNumbers = numberWarnings(state.facts, numbers, deps.playbooks);
-  const { buyers, objections } = await findBuyers(deps, state);
+  const { buyers, objections } = state.buyersFound ?? await findBuyers(deps, state);
   const { concerns } = await askModel(deps.model, {
     label: 'review',
     system: `${plannerSystem('Review the offer before any ad is written. Be direct and kind.', state,

@@ -542,6 +542,41 @@ test.each([[0, 0], [1, 1]])('stopping after %i answers uses up %i rounds', async
   expect((await store.load(id)).optionalRounds).toBe(rounds);
 });
 
+describe('every saved state is whole', () => {
+  /** Runs an intake and gives each state that a killed program could leave behind. */
+  async function saves(answers: (string | number)[], replies: Record<string, unknown[]>, given: Partial<PlanState>) {
+    const states: PlanState[] = [];
+    const save = store.save;
+    store = { ...store, save: async (state) => { await save(state); states.push(state); } };
+    await finished(answers, replies, given);
+    return states;
+  }
+
+  test.each([['an extra answer', q('extra', 'A?'), 'x'], ['a field', q('pastSpend'), '0'], ['a skip', q('goal'), 'skip']])(
+    'the round is counted together with %s', async (_, question, answer) => {
+      const states = await saves([answer], { questions: [turn(question), DONE] }, { facts: FULL });
+      const used = states.filter(({ facts, skipped }) => facts.length > FULL.length || skipped?.length);
+      expect(used.length).toBeGreaterThan(0);
+      for (const state of used) expect(state.optionalRounds).toBe(1);
+    });
+
+  test('"enough" is saved together with the answer it came with', async () => {
+    const extra = await saves(['Costs 450', 'enough'], { questions: [turn(q('extra', 'A?', true))] }, { facts: FULL });
+    for (const state of extra.filter(({ facts }) => facts.length > FULL.length)) expect(state.optionalRounds).toBe(4);
+
+    const idea = await saves(['bags', 'enough', 'Leather bag'], { idea: [{ facts: [found('product', 'bags', 'bags')] }] },
+      { idea: '', ideaRead: false, facts: without('product') });
+    for (const state of idea) expect(state.optionalRounds === 4).toBe(state.ideaRead === true);
+
+    const photo = await saves(['enough'], {}, { photoChecked: false,
+      facts: [...FULL, { key: 'extra:1', label: 'Seen in the photo', text: 'brown', source: 'photo' }] });
+    for (const state of photo) expect(state.optionalRounds === 4).toBe(state.photoChecked === true);
+
+    const resale = await saves(['enough'], {}, { facts: without('resalable') });
+    for (const state of resale) expect(state.optionalRounds === 4).toBe(state.skipped?.includes('resalable') === true);
+  });
+});
+
 describe('a poor reply from the model', () => {
   test('loses only its bad questions', async () => {
     const { ui, model } = await finished(['x'], {
