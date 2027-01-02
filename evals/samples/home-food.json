@@ -16,7 +16,9 @@
     "resalable": "no",
     "location": "ঢাকা শহর",
     "channel": "whatsapp",
-    "adLanguage": "both"
+    "adLanguage": "both",
+    "startDate": "tomorrow",
+    "postsPerWeek": "3"
   },
   "details": [
     { "about": "জারের ওজন", "text": "৫০০ গ্রাম", "ads": true },

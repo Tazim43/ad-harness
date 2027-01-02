@@ -5,7 +5,7 @@ import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
 import { adBlocks } from './ads.js';
 import {
   adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
-  GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, ORDER_NOTE, ruleLines,
+  GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, orderNote, ruleLines,
   shareText, workingLines,
 } from './figures.js';
 import { checkSummary, issueBlock } from './issues.js';
@@ -103,7 +103,7 @@ function campaignSections(state: PlanState, strategy: Strategy): string[] {
   const { campaigns, structureWhy } = strategy;
   return [
     ...(structureWhy ? ['## How the budget is split', inline(structureWhy)] : []),
-    ...(campaigns.length > 1 ? [ORDER_NOTE] : []),
+    ...orderNote(state, strategy.numbers),
     ...campaigns.flatMap((_, index) => campaignSection(state, strategy, index)),
   ];
 }

@@ -16,7 +16,9 @@
     "resalable": "yes",
     "location": "Sylhet",
     "channel": "messenger",
-    "adLanguage": "both"
+    "adLanguage": "both",
+    "startDate": "tomorrow",
+    "postsPerWeek": "3"
   },
   "details": [
     { "about": "Material", "text": "Thick cotton canvas with a hand printed leaf pattern", "ads": true }

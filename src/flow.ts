@@ -1,5 +1,5 @@
 import type { Deps } from './deps.js';
-import { askCostCeiling, runIntake } from './intake.js';
+import { askCostCeiling, askPlanning, runIntake } from './intake.js';
 import { BadOutputError } from './models/types.js';
 import { savePlan, showPlan } from './plan-file.js';
 import { checkAndFix, produceAds } from './produce.js';
@@ -77,12 +77,18 @@ const STEPS: Record<Exclude<Step, 'done'>, DoStep> = {
     savePlan({ ...await checkAndFix(state, deps), step: 'done' }, undefined, deps),
 };
 
+/** The steps between the questions and the approval. After it, the dates of a plan stay as they are. */
+const BEFORE_APPROVAL: Step[] = ['research', 'review', 'strategy', 'approval'];
+
 /** Continues from the saved step until plan.md is there. */
 export async function runFlow(start: PlanState, given: Deps): Promise<PlanState> {
   const deps = withProgress(given);
   let state = start;
   while (state.step !== 'done') {
-    state = await STEPS[state.step](state, deps);
+    const { step } = state;
+    // Also for a start date that has passed since the last session, and for plans from before the calendar.
+    if (BEFORE_APPROVAL.includes(step)) state = await askPlanning(state, deps);
+    state = await STEPS[step](state, deps);
     await deps.store.save(state);
   }
   return showPlan(state, deps);

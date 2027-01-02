@@ -2,20 +2,25 @@ import { join } from 'node:path';
 import {
   commandIn, describeFact, FIELDS, neededBefore, readAnswer, readPicks, type AnswerResult, type Command,
 } from './answers.js';
+import { addDays, dateInWords } from './dates.js';
 import type { Deps } from './deps.js';
-import { getFact, marginConflict, missingRequired, setFact, type CoreKey, type Fact, type Source } from './facts.js';
+import {
+  getFact, marginConflict, missingRequired, PLANNING_KEYS, setFact, type CoreKey, type Fact, type Source,
+} from './facts.js';
 import { BadOutputError } from './models/types.js';
 import { loadPhoto, PhotoError } from './photo.js';
 import { researchAgain } from './research.js';
-import { PlanError, type PlanState } from './state.js';
+import { localDate, PlanError, type PlanState } from './state.js';
 import { chooseOne } from './steps/choose-one.js';
 import { readIdea, type IdeaFact } from './steps/idea.js';
 import { describePhoto } from './steps/photo.js';
 import { isOpenField, MAX_OPTIONAL_ROUNDS, proposeQuestions, type Question } from './steps/questions.js';
+import type { Ui } from './ui.js';
 
 const MAX_PER_TURN = 3;
 const SKIP_OPTION = 'I am not sure, skip this';
 const KEEP_OPTION = 'Keep it as it is';
+const SUGGESTED_POSTS = '3';
 
 /** Ends the optional questions, also after a restart. */
 const NO_MORE_ROUNDS = { optionalRounds: MAX_OPTIONAL_ROUNDS };
@@ -47,6 +52,19 @@ export function askPlannedCost(state: PlanState, deps: Deps): Promise<Fact | und
 /** Asks for the most the user expects to pay for one order. The plan cannot go on without it. */
 export async function askCostCeiling(state: PlanState, deps: Deps): Promise<PlanState> {
   return { ...state, facts: setFact(state.facts, await new Intake(state, deps).costCeiling()) };
+}
+
+/** What the calendar still needs. A start date that has passed counts as missing. */
+export function openPlanning({ facts }: PlanState, { now }: Pick<Deps, 'now'>): CoreKey[] {
+  return PLANNING_KEYS.filter((key) => {
+    const fact = getFact(facts, key);
+    return !fact || (key === 'startDate' && fact.text < localDate(now()));
+  });
+}
+
+/** Asks for what the calendar needs, and saves each answer. The same state if nothing is open. */
+export function askPlanning(state: PlanState, deps: Deps): Promise<PlanState> {
+  return new Intake(state, deps).planning();
 }
 
 class Intake {
@@ -85,7 +103,8 @@ class Intake {
   async newAnswer(name: string): Promise<Fact | undefined> {
     const { ui } = this.deps;
     const old = getFact(this.state.facts, name);
-    ui.say(old ? `Your answer now is "${describeFact(old)}". Type "skip" to keep it.`
+    ui.say(old?.source === 'suggested' ? `I suggested "${describeFact(old)}". Type "skip" to keep it.`
+      : old ? `Your answer now is "${describeFact(old)}". Type "skip" to keep it.`
       : 'Type "skip" to leave this open.');
     if (old?.key.startsWith('extra:')) {
       const answer = await this.typedExtra(
@@ -125,6 +144,41 @@ class Intake {
       if (typeof answer !== 'string') return answer;
       this.deps.ui.say(whyNeeded('costCeiling'));
     }
+  }
+
+  /** Both questions come from code, and no answer is needed: the plan can go on with a suggestion. */
+  async planning(): Promise<PlanState> {
+    const { ui } = this.deps;
+    const open = openPlanning(this.state, this.deps);
+    const passed = getFact(this.state.facts, 'startDate');
+    if (passed && open.includes('startDate')) ui.say(`The start date, ${dateInWords(passed.text)}, has passed.`);
+    if (open.length > 0) showTurn(ui, open.map(defaultQuestion));
+    let enough = false;
+    for (const key of open) {
+      const suggested = this.suggestion(key);
+      const answer: Fact | Command = enough ? 'enough' : await this.typedFact(key, `${FIELDS[key].question}\n`
+        + `I suggest ${key === 'startDate' ? `tomorrow, ${dateInWords(suggested.text)}` : suggested.text}. `
+        + 'Type "skip" to use that.');
+      enough = answer === 'enough';
+      if (typeof answer !== 'string') {
+        await this.remember(answer);
+        continue;
+      }
+      await this.remember(suggested);
+      ui.say(`I will use my suggestion. ${describeFact(suggested)}. You can change it when you see the strategy.`);
+    }
+    return this.state;
+  }
+
+  private today(): string {
+    return localDate(this.deps.now());
+  }
+
+  private suggestion(key: CoreKey): Fact {
+    const text = key === 'startDate' ? addDays(this.today(), 1) : SUGGESTED_POSTS;
+    const read = readAnswer(key, text, [], 'suggested', this.today());
+    if (!read.ok) throw new Error(read.reason);
+    return read.fact;
   }
 
   private async update(change: Partial<PlanState>): Promise<void> {
@@ -379,8 +433,7 @@ class Intake {
   private async askTurn(turn: Question[], counts = true): Promise<void> {
     const required: string[] = missingRequired(this.state.facts);
     this.uncounted = counts && turn.some(({ field }) => !required.includes(field));
-    this.deps.ui.say(turn.map(({ question, why }, index) =>
-      `${index + 1}. ${question}${why.trim() && `\n   Why: ${why.trim()}`}`).join('\n'));
+    showTurn(this.deps.ui, turn);
     for (const question of turn) {
       // An earlier answer in this turn can make a question needless.
       if (!this.isOpen(question)) continue;
@@ -471,6 +524,7 @@ class Intake {
         ui.say(read.reason);
         continue;
       }
+      if (read.note) ui.say(read.note);
       const allowed = isShown(read.fact) ? await this.mayShow(read.fact.text) : 'yes';
       if (allowed === 'yes') return read.fact;
       if (allowed !== 'no') return allowed;
@@ -509,7 +563,7 @@ class Intake {
   }
 
   private async read(key: CoreKey, typed: string, source: Source): Promise<AnswerResult> {
-    if (key !== 'photo') return readAnswer(key, typed, this.state.facts, source);
+    if (key !== 'photo') return readAnswer(key, typed, this.state.facts, source, this.today());
     try {
       const name = await this.deps.store.attachPhoto(this.state.id, typed);
       return { ok: true, fact: { key, label: FIELDS.photo.label, text: name, source: 'you' } };
@@ -557,6 +611,11 @@ class Intake {
     }
     return undefined;
   }
+}
+
+function showTurn(ui: Ui, turn: Question[]): void {
+  ui.say(turn.map(({ question, why }, index) =>
+    `${index + 1}. ${question}${why.trim() && `\n   Why: ${why.trim()}`}`).join('\n'));
 }
 
 function defaultQuestion(key: CoreKey): Question {

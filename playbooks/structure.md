@@ -33,7 +33,7 @@ Each ad needs enough orders before anyone can tell if it works. A small budget c
 - **Scale:** put more money behind the ads that won, with new versions beside them.
 - **Warm:** a small budget for people who already showed interest, such as those who watched, messaged or visited. Answer their last worry. Do not repeat the first ad.
 
-Stages run one after the other. Do not start the next until the one before has been judged.
+Scale follows the test. Do not start scale until the test has been judged. Warm runs during the last days of scale and ends with it. If warm has more days than scale, both start together. While both run, two daily budgets are spent each day. The total budget stays the same.
 
 ## Audience
 

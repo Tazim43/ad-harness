@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { answerText } from '../answers.js';
 import type { Deps } from '../deps.js';
-import { getFact, offerNumbers, publicFacts, type Fact } from '../facts.js';
+import { getFact, isPlanningKey, offerNumbers, publicFacts, type Fact } from '../facts.js';
 import { asData, askModel, DATA_RULE } from '../models/ask.js';
 import { breakEven, formatMoney, formatPercent } from '../money.js';
 import type { PlaybookName, Playbooks } from '../playbooks.js';
@@ -167,10 +167,13 @@ function figures(facts: Fact[], numbers: Numbers): string {
   return lines.join('\n');
 }
 
-/** All facts with where they came from, and which of them no ad may show. */
+/**
+ * All facts about the offer with where they came from, and which of them no ad may show. Without the
+ * facts for the calendar, a change of those needs no new review.
+ */
 function factsBlock(facts: Fact[]): string {
   const shown = new Set(publicFacts(facts));
-  return asData('facts', facts.filter(({ key }) => key !== 'photo').map((fact) => ({
+  return asData('facts', facts.filter(({ key }) => key !== 'photo' && !isPlanningKey(key)).map((fact) => ({
     about: fact.label,
     answer: answerText(fact),
     source: fact.source,

@@ -1,14 +1,21 @@
 import type { OfferNumbers } from './money.js';
 
-/** Where a fact came from. This decides what ads may say. */
-export type Source = 'you' | 'calculated' | 'estimate' | 'photo' | 'web';
+/**
+ * Where a fact came from. This decides what ads may say. "suggested" is a choice of the tool that the
+ * owner let stand.
+ */
+export type Source = 'you' | 'calculated' | 'estimate' | 'suggested' | 'photo' | 'web';
 
 export const CORE_KEYS = [
   'product', 'photo', 'currency', 'price', 'productCost', 'margin', 'budget', 'deliveryCost',
   'deliveryPaidBy', 'returnRate', 'returnCost', 'resalable', 'goal', 'location', 'channel',
-  'adLanguage', 'pastSpend', 'pastOrders', 'costCeiling',
+  'adLanguage', 'pastSpend', 'pastOrders', 'costCeiling', 'startDate', 'postsPerWeek',
 ] as const;
 export type CoreKey = (typeof CORE_KEYS)[number];
+
+/** Facts for the calendar only. Code asks for them, and no request to the model holds them. */
+export const PLANNING_KEYS = ['startDate', 'postsPerWeek'] as const satisfies CoreKey[];
+export const isPlanningKey = (key: string) => (PLANNING_KEYS as readonly string[]).includes(key);
 
 /** Extra facts use the keys `extra:1`, `extra:2` and so on. */
 export interface Fact {
@@ -24,7 +31,7 @@ export interface Fact {
 }
 
 const OPTIONAL: ReadonlySet<CoreKey> =
-  new Set(['margin', 'resalable', 'goal', 'pastSpend', 'pastOrders', 'costCeiling']);
+  new Set(['margin', 'resalable', 'goal', 'pastSpend', 'pastOrders', 'costCeiling', ...PLANNING_KEYS]);
 
 // An allow list, so that an unknown or misspelled key stays private.
 // deliveryCost depends on who pays it.

@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { FIELDS } from '../answers.js';
 import type { Deps } from '../deps.js';
-import { CORE_KEYS } from '../facts.js';
+import { CORE_KEYS, isPlanningKey } from '../facts.js';
 import { asData, askModel, DATA_RULE } from '../models/ask.js';
 
-const KEYS = CORE_KEYS.filter((key) => key !== 'photo');
+const KEYS = CORE_KEYS.filter((key) => key !== 'photo' && !isPlanningKey(key));
 
 const schema = z.object({
   facts: z.array(z.object({
@@ -43,6 +43,7 @@ Rules:
 - For currency, give the three-letter code, only if the message names a currency or uses its sign.
 - For amounts, give digits only. Leave out an amount if you are not sure what it is for.
 - A daily amount is not the budget. Leave it out.
+- Leave out when the ads should start and how often the shop posts. The tool asks for both later.
 - "canAppearInAds" is true only for something the owner would gladly tell customers. It is false for costs, profit, suppliers, past results and problems.`,
     schema,
   });

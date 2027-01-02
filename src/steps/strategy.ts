@@ -101,7 +101,7 @@ function structureReason(facts: Fact[], numbers: Numbers, { structure }: Playboo
   const split = `First, ${first} goes to a test that shows which ads work best. Then ${second} goes `
     + 'to the best ones, with new ads beside them.';
   return third
-    ? `${start} That is enough for three campaigns. ${split} The last ${third} is for people who `
+    ? `${start} That is enough for three campaigns. ${split} The other ${third} is for people who `
       + 'already showed interest but have not ordered.'
     : `${start} That is enough for two campaigns. ${split} A third campaign is added only `
       + notMore(structure.threeStagesFrom);
