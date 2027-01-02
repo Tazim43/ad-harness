@@ -127,7 +127,7 @@ Expected orders = total budget / expected cost per order.
 
 - **Under 20:** one campaign, one ad set, 3 ads.
 - **20 to 59:** two stages, one after the other. First test 3-4 ads, then put the remaining budget on the winners.
-- **60 or more:** test, scale, and a small stage for people who already showed interest. Up to 5 ads.
+- **60 or more:** test, scale, and a small stage for people who already showed interest. The plan tells the owner to choose a custom audience for it, and gives no interests. Up to 5 ads.
 
 These limits are starting values **(my call)**. They live in a playbook and can be edited. Code also enforces:
 
@@ -200,7 +200,7 @@ Choices made while building **(my call)**:
 - A cost the user enters comes before the playbook range. Past results still come first.
 - Web findings never allow a claim in an ad or post.
 - Posts never hold up the ads. A post that cannot be written is listed as missing.
-- Scale follows the test. The warm stage runs during the last days of scale and ends with it. The user picks the winners with the plan's rule, including its second measure, and waits only if that gives no answer. An ad that a stop rule has stopped is never a winner. Then only the ads' later dates move.
+- Scale follows the test. The warm stage runs during the last days of scale and ends with it. The user picks the winners with the plan's rule, including its second measure, and waits only if that gives no answer. An ad that a stop rule has stopped is never a winner. Then only the ads' later dates move. The dates are never changed after approval. If the start has passed when a plan is finished or missing posts are offered, the screen says so.
 
 ## Results mode (phase 3)
 

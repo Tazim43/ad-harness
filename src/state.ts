@@ -1,6 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { constants } from 'node:fs';
-import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { CORE_KEYS } from './facts.js';
@@ -271,10 +270,15 @@ export function localDate(now: Date): string {
 }
 
 /** Writes beside the file and then renames, so a stopped program leaves the old file whole. */
+// A plan holds private figures and a photo, so other users of the computer may not read it. Where files have
+// no such modes, these are ignored.
+const PRIVATE_FOLDER = 0o700;
+const PRIVATE_FILE = 0o600;
+
 async function writeAtomic(file: string, data: string | Buffer): Promise<void> {
   const temporary = `${file}.${randomPart()}.tmp`;
   try {
-    await writeFile(temporary, data, { flush: true });
+    await writeFile(temporary, data, { flush: true, mode: PRIVATE_FILE });
     await rename(temporary, file);
   } finally {
     await rm(temporary, { force: true });
@@ -298,11 +302,12 @@ export function filePlanStore(root: string): PlanStore {
   }
 
   async function create(now: Date): Promise<PlanState> {
-    await mkdir(root, { recursive: true });
+    // Leaves a folder that is already there as it is.
+    await mkdir(root, { recursive: true, mode: PRIVATE_FOLDER });
     for (;;) {
       const id = `${localDate(now)}-${randomPart()}`;
       try {
-        await mkdir(dir(id));
+        await mkdir(dir(id), { mode: PRIVATE_FOLDER });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
         throw error;
@@ -403,7 +408,8 @@ export function filePlanStore(root: string): PlanStore {
     for (let number = 1; ; number += 1) {
       const copy = join(dir(id), `plan-old-${number}.md`);
       try {
-        await copyFile(planFile(id), copy, constants.COPYFILE_EXCL);
+        // Not a copy of the file itself, which would take over a mode that others can read.
+        await writeFile(copy, await readFile(planFile(id)), { flag: 'wx', mode: PRIVATE_FILE });
         return copy;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;

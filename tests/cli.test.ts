@@ -13,7 +13,11 @@ import { ProviderError, RequestRefusedError, type ModelProvider, type ModelReque
 import { SEARCH_SHARE, TOPICS } from '../src/research.js';
 import type { PlanState } from '../src/state.js';
 import { TerminalUi } from '../src/ui.js';
-import { APPROVE, FACTS, ID, planAt as newPlan, replies } from './plan-fixtures.js';
+import { runFlow } from '../src/flow.js';
+import { calculateNumbers, type Numbers } from '../src/steps/review.js';
+import {
+  APPROVE, BUYERS, FACTS, factsWith, ID, planAt as newPlan, playbooks, replies, REVIEW, strategyReply,
+} from './plan-fixtures.js';
 
 let temp: string;
 const plans: string[] = [];
@@ -391,5 +395,60 @@ describe('the folder', () => {
     expect(bin).toEqual({ 'ad-expert': 'dist/cli.js' });
     expect(files).toEqual(['dist', 'playbooks', 'ad-expert.config.json']);
     expect(await readFile(join(home, 'src/cli.ts'), 'utf8')).toMatch(/^#!\/usr\/bin\/env node\n/);
+  });
+});
+
+describe('a start date that has passed', () => {
+  const late = { now: () => new Date(2027, 0, 15, 13) };
+  const PASSED = /The planned start, Sunday, 3 January 2027, has passed\. Start when you are ready, and move the dates of the campaigns by as many days\./;
+  const POSTS = 'Publish the posts in the same order, from today.';
+  const approved = () => planAt({ step: 'ads', approvedAt: '2027-01-02T13:00:00.000Z',
+    review: { ...BUYERS, ...REVIEW, warnings: [] },
+    strategy: { numbers: calculateNumbers(FACTS, playbooks) as Numbers, structureWhy: '', winnerRule: null,
+      campaigns: [{ ...strategyReply().campaigns[0]!, stage: 'single', choice: playbooks.objectives.orders.whatsapp }] } });
+  const count = (text: string) => text.split('The planned start,').length - 1;
+
+  test('is said when a plan is finished late, and not before or on that day', async () => {
+    const plan = await approved();
+    const { deps, ui } = plan.deps([], replies());
+    expect(await main(['resume', ID], { ...deps, ...late })).toBe(0);
+    expect(ui.said.at(-1)).toMatch(PASSED);
+    expect(ui.said.at(-1)).toContain(POSTS);
+    // Opening the finished plan again repeats nothing.
+    const again = plan.deps([]);
+    expect(await main(['resume', ID], { ...again.deps, ...late })).toBe(0);
+    expect(count(again.ui.text)).toBe(0);
+    for (const day of [2, 3]) {
+      const other = await approved();
+      const given = other.deps([], replies());
+      expect(await main(['resume', ID], { ...given.deps, now: () => new Date(2027, 0, day, 13) })).toBe(0);
+      expect(count(given.ui.text)).toBe(0);
+    }
+  });
+
+  test('does not speak of posts when none are planned', async () => {
+    const plan = await approved();
+    const facts = factsWith({ postsPerWeek: { text: '0', value: 0 } });
+    await plan.store.save({ ...plan.state, facts });
+    const { deps, ui } = plan.deps([], replies());
+    expect(await main(['resume', ID], { ...deps, ...late })).toBe(0);
+    expect(ui.text).toMatch(PASSED);
+    expect(ui.text).not.toContain(POSTS);
+  });
+
+  test('is said once before missing posts are offered', async () => {
+    const plan = await approved();
+    await runFlow(plan.state, plan.deps([], replies()).deps);
+    const done = await plan.saved();
+    const facts = factsWith({ postsPerWeek: { text: '7', value: 7 } });
+    await plan.store.save({ ...done, facts, posts: [] });
+    for (const [now, times] of [[late.now, 1], [() => new Date(2027, 0, 2, 13), 0]] as const) {
+      const { deps, ui } = plan.deps(['no']);
+      const seen: number[] = [];
+      const ask = ui.ask.bind(ui);
+      ui.ask = (question) => { seen.push(count(ui.text)); return ask(question); };
+      expect(await main(['resume', ID], { ...deps, now })).toBe(0);
+      expect([seen, count(ui.text)]).toEqual([[times], times]);
+    }
   });
 });

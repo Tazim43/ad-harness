@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -106,5 +106,36 @@ describe('filePlanStore', () => {
     expect(await store.attachPhoto(id, second)).toBe('photo.jpg');
     expect((await readdir(store.dir(id))).sort()).toEqual(['photo.jpg', 'state.json']);
     expect(await store.attachPhoto(id, join(store.dir(id), 'photo.jpg'))).toBe('photo.jpg');
+  });
+
+  describe.skipIf(process.platform === 'win32')('private files', () => {
+    const mode = async (path: string) => ((await stat(path)).mode & 0o777).toString(8);
+
+    test('can be read only by the owner of the computer account', async () => {
+      const { id } = await store.create(now);
+      const folder = store.dir(id);
+      const source = join(temp, 'bag.png');
+      await writeFile(source, png, { mode: 0o644 });
+      await store.attachPhoto(id, source);
+      // As an older version left it.
+      await writeFile(store.planFile(id), 'my notes', { mode: 0o644 });
+      await store.keepOldPlan(id);
+      await store.writePlan(id, 'new');
+      const release = await store.lock(id);
+      const found = Object.fromEntries(await Promise.all((await readdir(folder)).sort()
+        .map(async (name) => [name, await mode(join(folder, name))])));
+      await release();
+      expect(found).toEqual({ 'photo.png': '600', 'plan-old-1.md': '600', 'plan.md': '600',
+        'session.lock': '600', 'state.json': '600' });
+      expect(await readFile(join(folder, 'plan-old-1.md'), 'utf8')).toBe('my notes');
+      expect([await mode(folder), await mode(root)]).toEqual(['700', '700']);
+    });
+
+    test('a plans folder that is already there keeps its mode', async () => {
+      await mkdir(root);
+      await chmod(root, 0o755);
+      const { id } = await store.create(now);
+      expect([await mode(root), await mode(store.dir(id))]).toEqual(['755', '700']);
+    });
   });
 });

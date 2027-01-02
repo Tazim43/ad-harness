@@ -104,6 +104,10 @@ Your plan has a calendar that says, day by day, which campaign to start and what
 
 Dates of events come from web pages, so they are marked "check the date". Before you start the campaign after a test, choose the best ads with the rule in your plan. Leave out any ad that a stop rule has stopped. When the goal is orders, the rule has a second measure for a test with few orders. Wait only if the rule gives no answer, for example because hardly anyone has seen or clicked the ads, written, called or ordered. If the test keeps running while you wait, it costs more than planned. Only the later dates of the ads move.
 
+If you start the ads on another day, move the dates of all campaigns by as many days. If the planned start has already passed when your plan is finished, the tool tells you.
+
+A plan with a large budget can have a campaign for people who already showed interest. For that one, you choose a custom audience in Ads Manager. The plan says how.
+
 ## Commands
 
 | Command | What it does |
@@ -128,7 +132,7 @@ Each plan has its own folder with:
 - a copy of your photo.
 - `plan-old-1.md` and so on, if the tool had to replace a plan file that you may have changed.
 
-**These folders hold private figures, such as what your product costs you. Do not share them.** To share an ad, copy only that ad's text.
+**These folders hold private figures, such as what your product costs you. Do not share them.** On Linux and macOS, the tool creates them so that other users of the computer cannot open them. It does not change the access to a folder that is already there, such as one from an earlier version. To share an ad, copy only that ad's text.
 
 ## The figures are estimates
 

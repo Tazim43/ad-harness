@@ -390,3 +390,10 @@ describe('the calendar of a plan', () => {
     expect(playbooks.text.structure).not.toContain('Stages run one after the other');
   });
 });
+
+test('the plan says what to do when the ads start on another day', () => {
+  const state: PlanState = { version: 1, id: '2027-01-02-abcd', createdAt: TODAY, idea: '', optionalRounds: 0,
+    intakeDone: true, acceptedLoss: false, facts: FACTS, ...ready(), step: 'done' };
+  expect(renderPlan(state)).toContain('you start each campaign and publish each post. If you start the ads on another '
+    + 'day, move the dates of all campaigns by as many days. Events keep their dates, and the posts need not move.');
+});

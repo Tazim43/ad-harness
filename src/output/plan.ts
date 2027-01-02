@@ -3,7 +3,7 @@ import { getFact } from '../facts.js';
 import { rulesIntro } from '../goal-texts.js';
 import type { PlanState } from '../state.js';
 import type { Review } from '../steps/review.js';
-import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
+import { INTERESTS_NOTE, interestsOf, WARM_AUDIENCE, type Strategy } from '../steps/strategy.js';
 import { adBlocks } from './ads.js';
 import { calendarSection, unwrittenPosts } from './calendar.js';
 import {
@@ -71,6 +71,7 @@ function numbersSection(state: PlanState, { numbers }: Strategy): string[] {
 function campaignSection(state: PlanState, strategy: Strategy, index: number): string[] {
   const { numbers, campaigns, winnerRule } = strategy;
   const { stage: name, choice, audience, why } = campaigns[index]!;
+  const interests = interestsOf(campaigns[index]!);
   const stage = numbers.stages.find((one) => one.name === name);
   const place = getFact(state.facts, 'location')?.text;
   const issues = state.issues ?? [];
@@ -87,13 +88,14 @@ function campaignSection(state: PlanState, strategy: Strategy, index: number): s
       `**Conversion location:** ${inline(choice.conversionLocation)}`,
       ...(stage ? [`**Budget:** ${budgetLine(state, stage)}`] : []),
       ...(place ? [`**Location:** ${inline(place)}`] : []),
+      ...(name === 'warm' ? [`**Who sees it:** ${WARM_AUDIENCE}`] : []),
       `**Ages:** ${audience.ageMin} to ${audience.ageMax}`,
       `**Audience:** ${inline(audience.description)}`,
-      ...(audience.interests.length > 0
-        ? [`**Interests:** ${audience.interests.map(inline).join(', ')}`] : []),
+      ...(interests.length > 0
+        ? [`**Interests:** ${interests.map(inline).join(', ')}`] : []),
       `**Why:** ${inline(why)}`,
     ]),
-    ...(audience.interests.length > 0 ? [INTERESTS_NOTE] : []),
+    ...(interests.length > 0 ? [INTERESTS_NOTE] : []),
     ...(ads.length > 0 ? ['### Ads'] : []),
     ...(stage && ads.length > 0
       ? [`Put all of these in the one ad set: ${adCountLine(ads.length, stage)}.`] : []),

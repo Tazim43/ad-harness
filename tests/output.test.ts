@@ -258,6 +258,40 @@ describe('what a small budget can show', () => {
   });
 });
 
+describe('the warm campaign', () => {
+  const WHO = 'In Ads Manager, choose a custom audience of people who messaged your Page, interacted with it or visited '
+    + 'your website. Without it, these ads go to strangers. If Ads Manager says that group is too small, leave this '
+    + 'campaign out and keep its money for the Scale campaign.';
+  const big = () => stateFor({ budget: 2000000 });
+
+  test.each([['plan', renderPlan, /^## Campaign 3 of 3: Warm/m, /^## Measuring rules/m, `- **Who sees it:** ${WHO}`],
+    ['approval screen', renderStrategy, /^3\. Warm/m, /^DATES|^MEASURING RULES/m, `   Who sees it: ${WHO}`]] as const)(
+    'says once in the %s who must see it, and has no interests', (_, render, from, to, line) => {
+      const out = render(big());
+      expect(out.split('Who sees it:')).toHaveLength(2);
+      const start = out.search(from);
+      const warm = out.slice(start, start + out.slice(start).search(to));
+      expect(warm).toContain(line.trim());
+      // The saved plan is from before this rule, so it holds interests for warm.
+      expect(warm.replace(INTERESTS_NOTE, '')).not.toMatch(/interests/i);
+      expect(out).toContain('Handbags');
+      expect(render(stateFor())).not.toContain('Who sees it:');
+    });
+
+  test('needs no note on interests when only it had any', () => {
+    const state = big();
+    for (const { stage, audience } of state.strategy!.campaigns) if (stage !== 'warm') audience.interests = [];
+    for (const render of [renderPlan, renderStrategy]) expect(render(state)).not.toMatch(/Handbags|Interests/);
+  });
+
+  test('the calendar reminds of the audience on its first day only', () => {
+    const state = big();
+    const dated = { ...state, facts: [...state.facts, fact('startDate', '2027-01-04'), fact('postsPerWeek', '0', { value: 0 })] };
+    expect(lines(renderPlan(dated)).filter((line) => line.includes('Choose its custom audience first'))).toEqual(
+      [expect.stringContaining('Start the Warm campaign (Campaign 3).')]);
+  });
+});
+
 describe('the goal', () => {
   const BUDGETS = [300000, 900000, 2000000];
   const both = [['plan', renderPlan], ['approval screen', renderStrategy]] as const;

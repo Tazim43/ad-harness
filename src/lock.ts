@@ -8,7 +8,7 @@ const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code;
 /** Makes the file with this process id in it. False if there is such a file already. */
 async function create(file: string): Promise<boolean> {
   try {
-    await writeFile(file, `${process.pid}\n`, { flag: 'wx' });
+    await writeFile(file, `${process.pid}\n`, { flag: 'wx', mode: 0o600 });
     return true;
   } catch (error) {
     if (codeOf(error) === 'EEXIST') return false;

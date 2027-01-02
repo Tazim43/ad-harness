@@ -17,6 +17,17 @@ import { costSentence, currencyOf, plannerSystem, type Numbers } from './review.
 export const INTERESTS_NOTE = 'Interests are suggestions to search for in Ads Manager. '
   + 'They may not exist there under this exact name.';
 
+/** For the warm campaign, whose people no age or interest can describe. */
+export const WARM_AUDIENCE = 'In Ads Manager, choose a custom audience of people who messaged your Page, interacted '
+  + 'with it or visited your website. Without it, these ads go to strangers. If Ads Manager says that group is too '
+  + 'small, leave this campaign out and keep its money for the Scale campaign.';
+
+/** None for warm, because its custom audience says who sees it. A plan from before this rule may hold some. */
+export const interestsOf = (
+  { stage, audience }: Pick<Strategy['campaigns'][number], 'stage' | 'audience'>,
+): string[] =>
+  (stage === 'warm' ? [] : audience.interests);
+
 export interface Strategy {
   numbers: Numbers;
   campaigns: {
@@ -129,7 +140,7 @@ export async function writeStrategy(
 The owner wants the strategy changed.
 ${asData(CHANGE, change)}
 ${asData(EARLIER, earlier?.campaigns.map(({ stage, audience, why }) =>
-    ({ stage, audience, ...(!newReasons && { why }) })) ?? [])}`);
+    ({ stage, audience: { ...audience, interests: interestsOf({ stage, audience }) }, ...(!newReasons && { why }) })) ?? [])}`);
 
   const { campaigns } = await askWithoutWebNumbers(deps.model, { ...start, strategyChange: change }, (state, isRepeat) => ({
     label: 'strategy',
@@ -140,7 +151,7 @@ Audience:
 - Ages from ${MIN_AGE} to ${MAX_AGE}. Keep it broad unless the product clearly calls for less.
 - The tool sets the place from the owner's answer. Do not name a place.
 - Never target by personal attributes that the Meta policy notes name, such as race, religion, health, sexual orientation or money trouble.
-- Interests are only suggestions to search for in Ads Manager, and may not exist there under that exact name. Add few, and only ones about things and activities.${webRule(state) && `\n- ${PEOPLE_ONLY}`}${change === undefined ? '' : `\n${changeRule(isRepeat)}`}`,
+- Interests are only suggestions to search for in Ads Manager, and may not exist there under that exact name. Add few, and only ones about things and activities.${stages.includes('warm') ? ' Give no interests for warm, because the owner chooses a custom audience for it.' : ''}${webRule(state) && `\n- ${PEOPLE_ONLY}`}${change === undefined ? '' : `\n${changeRule(isRepeat)}`}`,
     prompt: `${publicFactsBlock(facts)}
 
 ${buyersBlock(state)}${findingsBlock(state)}
@@ -168,7 +179,8 @@ Write one entry for each campaign, in this order: ${stages.join(', ')}.`,
       return {
         stage,
         choice: structuredClone(choice),
-        audience: { ...audience, ageMin: Math.min(...ages), ageMax: Math.max(...ages) },
+        audience: { ...audience, interests: interestsOf({ stage, audience }),
+          ageMin: Math.min(...ages), ageMax: Math.max(...ages) },
         why,
       };
     }),

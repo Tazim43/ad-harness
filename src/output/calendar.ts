@@ -56,6 +56,7 @@ export function calendarSection(state: PlanState): string[] {
     const toCheck = (state.ads ?? []).filter(({ id, stage }) =>
       stage === name && hasCheck(state.issues ?? [], id, ['ad', 'image'])).map(({ id }) => inline(id));
     return `Start the ${CAMPAIGN_NAMES[name]} campaign (Campaign ${numberOf(name)}).`
+      + (name === 'warm' ? ' Choose its custom audience first, as the campaign says.' : '')
       + (toCheck.length > 0 ? ` **Check** the notes at ${toCheck.join(', ')} first.` : '');
   };
   const postLine = ({ kind, id }: DayPost) =>
@@ -78,7 +79,9 @@ export function calendarSection(state: PlanState): string[] {
   const used = days.filter(({ post }) => post?.kind === 'caption').length;
   return [
     '## Calendar',
-    'These are planned dates. Nothing starts by itself: you start each campaign and publish each post.',
+    'These are planned dates. Nothing starts by itself: you start each campaign and publish each post. '
+      + 'If you start the ads on another day, move the dates of all campaigns by as many days. Events keep their dates, '
+      + 'and the posts need not move.',
     [
       `- **Ads start:** ${answerText(start)}${sourceMark(start)}`,
       ...dates.map(({ stage, first, last }) =>

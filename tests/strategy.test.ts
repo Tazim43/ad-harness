@@ -538,6 +538,14 @@ describe('writeStrategy', () => {
     expect(small.result.winnerRule).toBeNull();
   });
 
+  test('keeps no interests for warm, because the owner chooses a custom audience', async () => {
+    const { result, model } = await write(FACTS, [THREE]);
+    expect(result.campaigns.map(({ audience }) => audience.interests)).toEqual([['Handbags'], ['Handbags'], []]);
+    expect(model.calls[0]!.system).toMatch(/Give no interests for warm/);
+    const { model: two } = await write(withFacts(fact('budget', '$900.00', 90000)), [reply('single')]);
+    expect(two.calls[0]!.system).not.toMatch(/interests for warm/);
+  });
+
   test('tells the model that interests are only suggestions', async () => {
     const { model } = await write(FACTS);
     expect(model.calls[0]!.system).toMatch(/search for in Ads Manager/);

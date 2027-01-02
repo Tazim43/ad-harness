@@ -6,7 +6,7 @@ import { rulesIntro } from '../goal-texts.js';
 import type { PlanState } from '../state.js';
 import type { Issue } from '../steps/ads.js';
 import type { Numbers } from '../steps/review.js';
-import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
+import { INTERESTS_NOTE, interestsOf, WARM_AUDIENCE, type Strategy } from '../steps/strategy.js';
 import type { StageName } from '../structure.js';
 import {
   adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, orderNote, ruleLines,
@@ -24,14 +24,16 @@ const indented = (lines: string[]) => lines.map((line) => `  ${line}`);
 
 function campaignLines(state: PlanState, { numbers, campaigns, winnerRule }: Strategy): string[] {
   const place = getFact(state.facts, 'location')?.text;
-  return campaigns.flatMap(({ stage: name, choice, audience, why }, index) => {
+  return campaigns.flatMap((campaign, index) => {
+    const { stage: name, choice, audience, why } = campaign;
     const stage = numbers.stages.find((one) => one.name === name);
-    const interests = audience.interests.map(oneLine).join(', ');
+    const interests = interestsOf(campaign).map(oneLine).join(', ');
     return [
       `${index + 1}. ${CAMPAIGN_NAMES[name]}`,
       ...indented([
         ...(stage ? [`Budget: ${budgetLine(state, stage)}`, `Ads: ${adCountLine(stage.newAds, stage)}`] : []),
         `Objective: ${oneLine(choice.objective)}, in ${oneLine(choice.conversionLocation)}`,
+        ...(name === 'warm' ? [`Who sees it: ${WARM_AUDIENCE}`] : []),
         `Audience: ${oneLine(audience.description)}, ages ${audience.ageMin} to ${audience.ageMax}`,
         ...(place ? [`Place: ${oneLine(place)}`] : []),
         ...(interests ? [`Interests: ${interests}`] : []),
@@ -69,7 +71,7 @@ function strategySections(state: PlanState, strategy: Strategy): string[] {
     ...section('CAMPAIGNS', [
       ...(structureWhy ? [oneLine(structureWhy)] : []),
       ...campaignLines(state, strategy),
-      ...(campaigns.some(({ audience }) => audience.interests.length > 0) ? [INTERESTS_NOTE] : []),
+      ...(campaigns.some((one) => interestsOf(one).length > 0) ? [INTERESTS_NOTE] : []),
       ...orderNote(state, numbers),
     ]),
     ...section('DATES', indented(dateLines(state, numbers))),
