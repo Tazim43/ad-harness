@@ -383,31 +383,41 @@ function nearlySame(one: string, other: string): boolean {
   return all > 0 && shared / all >= NEARLY_ALL;
 }
 
-/** True when a part is nearly the same in a language that both captions have. */
-const sameIn = (part: 'opening' | 'body', one: Caption, other: Caption) =>
-  one.versions.some((version) => other.versions.some((old) =>
-    old.language === version.language && nearlySame(version[part], old[part])));
+/** True when this holds for the versions of two captions in the same language. */
+const inSomeLanguage = (
+  one: Caption, other: Caption, holds: (a: Caption['versions'][number], b: Caption['versions'][number]) => boolean,
+) => one.versions.some((a) => other.versions.some((b) => a.language === b.language && holds(a, b)));
 
-/** Compares the new posts with each other and with the captions of the ads. The later post is the repeat. */
+const TEXT_PARTS = ['opening', 'body'] as const;
+
+/**
+ * Compares each new post with every earlier one and with the captions of the ads. The later post is the
+ * repeat. Short openings often look alike, so nearly the same opening counts only with such a body.
+ */
 export function checkPosts(posts: Post[], captions: Caption[]): Issue[] {
-  return posts.flatMap(({ id, purpose, scene, caption }, index) => {
+  return posts.flatMap(({ id, scene, caption }, index) => {
     const issues: Issue[] = [];
     const add = (part: Issue['part'], rule: string, repeated: string) => issues.push({ adId: id, part, rule,
       detail: `${repeated} Write something clearly different.`,
       forOwner: `${repeated} Change it or leave this post out, so that people do not see the same thing twice.` });
-    const before = posts.slice(0, index).filter((one) => plainAngle(one.purpose) === plainAngle(purpose));
+    const before = posts.slice(0, index);
+
     const sameScene = before.find((one) => nearlySame(one.scene, scene));
-    if (sameScene) {
-      add('image', REPEATED_SCENE,
-        `The scene is nearly the same as in ${sameScene.id}, which has the same purpose.`);
+    if (sameScene) add('image', REPEATED_SCENE, `The scene is nearly the same as in ${sameScene.id}.`);
+
+    const sameText = before.find((one) => inSomeLanguage(caption, one.caption, (a, b) =>
+      TEXT_PARTS.every((part) => nearlySame(a[part], b[part]))));
+    if (sameText) add('caption', 'repeated_text', `The opening and the body are nearly the same as in ${sameText.id}.`);
+    else {
+      for (const part of TEXT_PARTS) {
+        const same = before.find((one) => inSomeLanguage(caption, one.caption, (a, b) =>
+          plainAngle(a[part]) === plainAngle(b[part])));
+        if (same) add('caption', `repeated_${part}`, `The ${part} is the same as in ${same.id}.`);
+      }
     }
-    const sameOpening = before.find((one) => sameIn('opening', caption, one.caption));
-    if (sameOpening) {
-      add('caption', 'repeated_opening',
-        `The opening is nearly the same as in ${sameOpening.id}, which has the same purpose.`);
-    }
-    for (const part of ['opening', 'body'] as const) {
-      const copied = captions.find((one) => sameIn(part, caption, one));
+
+    for (const part of TEXT_PARTS) {
+      const copied = captions.find((one) => inSomeLanguage(caption, one, (a, b) => nearlySame(a[part], b[part])));
       if (copied) add('caption', 'copied_caption', `The ${part} is nearly the same as in the caption of the ad ${copied.adId}.`);
     }
     return issues;

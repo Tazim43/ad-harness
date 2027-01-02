@@ -114,6 +114,14 @@ export function planCalendar({ facts, strategy, research }: PlanState): Calendar
 export const newPostIds = (days: CalendarDay[] | undefined): string[] =>
   (days ?? []).flatMap(({ post }) => (post?.kind === 'new' ? [post.id] : []));
 
+/** New posts that are still to be written or checked. None for a finished plan. */
+export const pendingPosts = (state: PlanState): string[] =>
+  (state.step !== 'posts' ? [] : state.postsToWrite ?? newPostIds(planCalendar(state)));
+
 /** New posts that could not be written. None for a plan that was finished before there were new posts. */
-export const missingPosts = (state: PlanState): string[] =>
-  (!state.posts ? [] : newPostIds(planCalendar(state)).filter((id) => !state.posts!.some((post) => post.id === id)));
+export function missingPosts(state: PlanState): string[] {
+  const { posts } = state;
+  if (!posts) return [];
+  const there = new Set([...posts.map(({ id }) => id), ...pendingPosts(state)]);
+  return newPostIds(planCalendar(state)).filter((id) => !there.has(id));
+}

@@ -1,4 +1,5 @@
-import { readFile, rm } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { missingPosts, newPostIds, planCalendar } from '../src/calendar.js';
 import { checkPosts } from '../src/checks.js';
@@ -6,7 +7,7 @@ import { main } from '../src/cli.js';
 import type { Fact } from '../src/facts.js';
 import { runFlow } from '../src/flow.js';
 import { FIXED_IMAGE_TEXT } from '../src/image-prompt.js';
-import { BadOutputError, ProviderError } from '../src/models/types.js';
+import { BadOutputError, ProviderError, type ModelProvider } from '../src/models/types.js';
 import { renderPlan } from '../src/output.js';
 import { checkAndFixPosts, producePosts } from '../src/produce.js';
 import type { PlanState } from '../src/state.js';
@@ -168,10 +169,10 @@ describe('producePosts', () => {
     const saved = await plan.saved();
     expect([saved.step, idsOf(saved)]).toEqual(['posts', ids(5)]);
 
-    const second = plan.deps([], { posts: [answer(ids(5, 6)), answer(['post-11'])], claims: [CLEAN] });
+    const second = plan.deps([], { posts: [answer(ids(5, 6)), answer(['post-11'])], claims: [CLEAN, CLEAN, CLEAN] });
     const done = await runFlow(saved, second.deps);
     // The ads are checked already, so only the posts are.
-    expect(second.labels()).toEqual(['posts', 'posts', 'claims']);
+    expect(second.labels()).toEqual(['posts', 'posts', 'claims', 'claims', 'claims']);
     expect(idsOf(done)).toEqual(ids(11));
     expect(second.model.calls[0]!.prompt).toContain('trainside');
   });
@@ -180,7 +181,7 @@ describe('producePosts', () => {
     const issue = { adId: 'single-1', part: 'ad' as const, rule: 'number', detail: 'An old problem.' };
     const plan = await planWith({ days: 14, issues: [issue] });
     const { deps, ui } = plan.deps([], {
-      posts: [answer(ids(5)), bad(), bad(), bad(), answer(['post-11'])], claims: [CLEAN] });
+      posts: [answer(ids(5)), bad(), bad(), bad(), answer(['post-11'])], claims: [CLEAN, CLEAN] });
     const done = await runFlow(plan.state, deps);
     expect(done.step).toBe('done');
     expect(idsOf(done)).toEqual([...ids(5), 'post-11']);
@@ -203,7 +204,7 @@ describe('producePosts', () => {
 });
 
 describe('checking posts', () => {
-  const check = async (posts: Post[], given: Record<string, unknown[]>, more = {}) => {
+  const check = async (posts: Post[], given: Record<string, unknown[]>, more: Parameters<typeof planWith>[0] = {}) => {
     const plan = await planWith({ posts, ...more });
     const run = plan.deps([], given);
     return { plan, ...run, done: await checkAndFixPosts(plan.state, run.deps) };
@@ -254,7 +255,8 @@ describe('checking posts', () => {
     } };
     const done = await runFlow(plan.state, { ...deps, store });
     expect(labels().filter((label) => label === 'rewrite-post')).toHaveLength(2);
-    expect([...saved]).toEqual(['Now only 901.', 'Now only 902.']);
+    // The first is the save that goes with the first plan.md.
+    expect([...saved]).toEqual([BAD_BODY, 'Now only 901.', 'Now only 902.']);
     expect(done.issues).toMatchObject([{ adId: 'post-1', part: 'caption', rule: 'number' }]);
     expect(await readFile(plan.store.planFile(ID), 'utf8')).toMatch(/### New post post-1.*\n\n\*\*Check\.\*\* .*902/);
   });
@@ -277,6 +279,15 @@ describe('checking posts', () => {
     expect(done.issues![0]!.detail).toContain('image');
   });
 
+  test('checks the claims 5 posts at a time, and marks only the group without an answer', async () => {
+    const { done, model } = await check(ids(11).map((id) => post(id)),
+      { claims: [CLEAN, bad(), bad(), bad(), CLEAN] }, { days: 14 });
+    expect(done.issues!.map(({ adId, rule }) => [adId, rule])).toEqual(
+      ids(5, 6).map((id) => [id, 'claims_not_checked']));
+    const sent = model.calls.map(({ prompt }) => [...new Set(prompt.match(/post-\d+/g))]);
+    expect([sent[0], sent[1], sent[4]]).toEqual([ids(5), ids(5, 6), ['post-11']]);
+  });
+
   test('keeps the issues of the ads', async () => {
     const issue = { adId: 'single-1', part: 'ad' as const, rule: 'number', detail: 'An old problem.' };
     const { done } = await check(good, { claims: [CLEAN] }, { issues: [issue] });
@@ -288,41 +299,52 @@ describe('repeats', () => {
   const captions = CAPTIONS.captions as Caption[];
   const one = post('post-1', postReply('post-1', { scene: 'A wooden desk beside a window, soft morning light from the left.' }));
   const rules = (posts: Post[]) => checkPosts(posts, captions).map(({ adId, part, rule }) => [adId, part, rule]);
-  const opening = (id: string, text: string, more = {}) =>
-    post(id, postReply(id, { versions: [{ ...postReply(id).versions[0]!, opening: text }], ...more }));
-  const { purpose, scene } = one;
+  const written = (id: string, opening: string, body = postReply(id).versions[0]!.body, language: Language = 'english') =>
+    post(id, postReply(id, { versions: [{ ...postReply(id).versions[0]!, language, opening, body }] }));
+  const { scene } = one;
 
-  test('the same purpose with nearly the same scene', () => {
-    const near = 'a wooden desk beside a WINDOW; soft evening light from the left';
-    expect(rules([one, post('post-2', postReply('post-2', { purpose, scene: near }))]))
-      .toEqual([['post-2', 'image', 'repeated_scene']]);
-    expect(rules([one, post('post-2', postReply('post-2', { scene: near }))])).toEqual([]);
-    expect(rules([one, post('post-2', postReply('post-2', { purpose }))])).toEqual([]);
+  // post-1 and post-2 have different purposes, and every earlier post counts, not only the last.
+  test('nearly the same scene, whatever the purpose', () => {
+    for (const again of [scene, 'a wooden desk beside a WINDOW; soft evening light from the left']) {
+      expect(rules([one, post('post-2'), post('post-3', postReply('post-3', { scene: again }))]))
+        .toEqual([['post-3', 'image', 'repeated_scene']]);
+    }
+    expect(rules([one, post('post-2', postReply('post-2', { purpose: one.purpose }))])).toEqual([]);
   });
 
-  test('the same purpose with nearly the same opening', () => {
-    expect(rules([one, opening('post-2', 'about the TRAIN', { purpose })]))
-      .toEqual([['post-2', 'caption', 'repeated_opening']]);
-    expect(rules([one, opening('post-2', 'About the train?')])).toEqual([]);
+  test('the same opening or the same body, whatever the purpose', () => {
+    expect(rules([one, post('post-2'), written('post-3', ' about the  TRAIN?')]))
+      .toEqual([['post-3', 'caption', 'repeated_opening']]);
+    expect(rules([one, written('post-2', 'Going out?', 'A bag for the TRAIN.')]))
+      .toEqual([['post-2', 'caption', 'repeated_body']]);
+  });
+
+  test('nearly the same opening counts only together with nearly the same body', () => {
+    const first = written('post-1', 'Where do you take it?', 'It has one large pocket with a zip inside.');
+    const near = 'So where do you take it?';
+    expect(rules([first, written('post-2', near, 'It has one big pocket with a zip inside.')]))
+      .toEqual([['post-2', 'caption', 'repeated_text']]);
+    expect(rules([first, written('post-2', near, 'Tell us about your way to work.')])).toEqual([]);
+    expect(rules([first, written('post-2', 'Hello there.', 'It has one big pocket with a zip inside.')])).toEqual([]);
   });
 
   test('works for Bangla', () => {
-    const bangla = (id: string, text: string) => post(id, postReply(id, { purpose,
-      versions: [{ ...postReply(id).versions[0]!, language: 'bangla', opening: text }] }));
-    const found = (text: string) => rules([bangla('post-1', 'অফিসের ব্যাগে সব জিনিস আঁটে না?'), bangla('post-2', text)]);
-    expect(found('অফিসের ব্যাগে সব জিনিস আঁটে না!')).toEqual([['post-2', 'caption', 'repeated_opening']]);
-    expect(found('ব্যাগটা কীভাবে মুছবেন?')).toEqual([]);
+    const found = (opening: string, body: string) => rules([
+      written('post-1', 'অফিসের ব্যাগে সব জিনিস আঁটে না?', 'ভেতরে একটা বড় পকেট আছে।', 'bangla'),
+      written('post-2', opening, body, 'bangla')]);
+    expect(found('অফিসের ব্যাগে সব জিনিস আঁটে না!', 'ভেতরে একটা বড় পকেট আছে!')).toEqual([['post-2', 'caption', 'repeated_text']]);
+    expect(found('অফিসের ব্যাগে সব জিনিস আঁটে না!', 'আজ কেমন দিন গেল?')).toEqual([]);
   });
 
   test('a post may not copy the caption of an ad', () => {
-    expect(rules([opening('post-1', 'Off to work!')])).toEqual([['post-1', 'caption', 'copied_caption']]);
+    expect(rules([written('post-1', 'Off to work!')])).toEqual([['post-1', 'caption', 'copied_caption']]);
     expect(rules([post('post-1', withBody('post-1', 'It is easy to carry'))]))
       .toEqual([['post-1', 'caption', 'copied_caption']]);
     expect(checkPosts([one], captions)).toEqual([]);
   });
 
   test('a repeat is rewritten, and the writer knows the other posts', async () => {
-    const plan = await planWith({ perWeek: 5, posts: [one, post('post-2', postReply('post-2', { purpose, scene }))] });
+    const plan = await planWith({ perWeek: 5, posts: [one, post('post-2', postReply('post-2', { scene }))] });
     const { deps, model } = plan.deps([], { claims: [CLEAN, CLEAN], 'rewrite-post': [fixed(postReply('post-2'))] });
     const done = await checkAndFixPosts(plan.state, deps);
     expect(done.issues).toEqual([]);
@@ -378,7 +400,7 @@ describe('plan.md', () => {
   });
 
   test('the fixed text is there once, also when the writer repeats it', async () => {
-    const { state } = await planWith({ ads: [], captions: [],
+    const { state } = await planWith({ step: 'done', ads: [], captions: [],
       posts: [post('post-1', postReply('post-1', { scene: `${FIXED_IMAGE_TEXT} A lake.` }))] });
     expect(renderPlan(state).split(FIXED_IMAGE_TEXT)).toHaveLength(2);
   });
@@ -393,6 +415,173 @@ describe('plan.md', () => {
     expect(labels()).toEqual([]);
     expect(ui.text).not.toMatch(/post/i);
     expect(await readFile(plan.store.planFile(ID), 'utf8')).toBe(`${text}my notes`);
+  });
+});
+
+describe('plan.md before the posts', () => {
+  const facts = factsWith({ postsPerWeek: { text: '7', value: 7 } });
+  const copies = async (plan: Awaited<ReturnType<typeof newPlan>>) =>
+    (await readdir(plan.store.dir(ID))).filter((name) => name.startsWith('plan-old'));
+  const resume = `ad-expert resume ${ID}`;
+  const fresh = async (more: Partial<PlanState> = { facts }) => {
+    const plan = await newPlan(more);
+    folders.push(plan.root);
+    return { ...plan, text: () => readFile(plan.store.planFile(ID), 'utf8') };
+  };
+  type Fresh = Awaited<ReturnType<typeof fresh>>;
+  const readyAds = (text: string) => {
+    expect(text).toContain('#### Ad single-3');
+    expect(text).toMatch(/4 new posts.*not written yet/);
+    expect(text).toContain(resume);
+    expect(text).not.toMatch(/missing|usable answer|### New post/);
+  };
+  const stopAtPosts = async (plan: Fresh, how: 'error' | 'Ctrl-C') => {
+    const { deps, ui, model } = plan.deps([APPROVE],
+      { ...replies(), posts: [new ProviderError('No credit left.')] });
+    const hanging: ModelProvider = { name: 'hanging', generate: (req) => {
+      if (req.label !== 'posts') return model.generate(req);
+      setImmediate(() => process.emit('SIGINT'));
+      return new Promise(() => {});
+    } };
+    expect(await main(['resume', ID], how === 'error' ? deps : { ...deps, model: hanging })).toBe(how === 'error' ? 1 : 130);
+    return ui;
+  };
+  const finish = async (plan: Fresh) => {
+    const { deps, ui } = plan.deps([], { posts: [answer(ids(4))], claims: [CLEAN] });
+    expect(await main(['resume', ID], deps)).toBe(0);
+    return ui;
+  };
+
+  test.each(['error', 'Ctrl-C'] as const)('%s on the first post request leaves the ads in plan.md', async (how) => {
+    const plan = await fresh();
+    const ui = await stopAtPosts(plan, how);
+    readyAds(await plan.text());
+    const last = ui.said.at(-1)!;
+    expect(last).toMatch(/ads are ready/i);
+    expect(last).toContain(plan.store.planFile(ID));
+    expect(last).toMatch(new RegExp(`posts.*${resume}`));
+
+    const again = await finish(plan);
+    expect(again.text).not.toMatch(/plan-old|writing plan\.md again/);
+    expect(await copies(plan)).toEqual([]);
+    expect(await plan.text()).toContain('### New post post-4');
+    expect(await plan.text()).not.toContain('not written yet');
+  });
+
+  test('keeps a note that the owner added between the two writes', async () => {
+    const plan = await fresh();
+    await stopAtPosts(plan, 'error');
+    const noted = `${await plan.text()}my notes`;
+    await writeFile(plan.store.planFile(ID), noted);
+    const ui = await finish(plan);
+    expect(ui.text).toContain('plan-old-1.md');
+    expect(await readFile(join(plan.store.dir(ID), 'plan-old-1.md'), 'utf8')).toBe(noted);
+    expect(await plan.text()).toContain('### New post post-4');
+  });
+
+  test('a failed second write is repeated on resume without a false report', async () => {
+    const plan = await fresh();
+    await stopAtPosts(plan, 'error');
+    const first = plan.deps([], { posts: [answer(ids(4))], claims: [CLEAN] });
+    const full = { ...plan.store, writePlan: () => Promise.reject(new Error('disk full')) };
+    await expect(runFlow(await plan.saved(), { ...first.deps, store: full })).rejects.toThrow('disk full');
+    const { deps, ui } = plan.deps([]);
+    await runFlow(await plan.saved(), deps);
+    expect(ui.text).not.toContain('plan-old');
+    expect(await plan.text()).toContain('### New post post-4');
+  });
+
+  test('a failed first write is repeated on resume, before the posts', async () => {
+    const plan = await fresh();
+    const first = plan.deps([APPROVE], replies());
+    const full = { ...plan.store, writePlan: () => Promise.reject(new Error('disk full')) };
+    await expect(runFlow(plan.state, { ...first.deps, store: full })).rejects.toThrow('disk full');
+    const second = plan.deps([], { posts: [new ProviderError('No credit')] });
+    await expect(runFlow(await plan.saved(), second.deps)).rejects.toThrow('No credit');
+    readyAds(await plan.text());
+  });
+
+  test('a new ad picture in between is in the first file, and is no note of the owner', async () => {
+    const plan = await fresh();
+    await stopAtPosts(plan, 'error');
+    await fixImage(await plan.saved(),
+      plan.deps([], { 'fix-image': [{ scene: 'A quiet lake.' }], claims: [CLEAN] }).deps, 'single-1', 'dark');
+    expect(await plan.text()).toContain('A quiet lake.');
+    readyAds(await plan.text());
+    await finish(plan);
+    expect(await copies(plan)).toEqual([]);
+  });
+
+  test('without new posts the file is written once, and never speaks of them', async () => {
+    const plan = await fresh({});
+    const { deps } = plan.deps([APPROVE], replies());
+    const files: string[] = [];
+    await runFlow(plan.state, { ...deps, store: { ...plan.store,
+      writePlan: async (id, text) => { files.push(text); await plan.store.writePlan(id, text); } } });
+    expect(files).toHaveLength(1);
+    expect(files[0]).not.toMatch(/new post/i);
+  });
+});
+
+describe('resuming a finished plan with missing posts', () => {
+  const kept = [post('post-1', withBody('post-1', BAD_BODY)), post('post-3')];
+  const issue = { adId: 'post-1', part: 'caption' as const, rule: 'number', detail: 'An old problem.' };
+  const finished = async () => {
+    const plan = await planWith({ step: 'done', posts: kept, issues: [issue] });
+    await runFlow(plan.state, plan.deps([]).deps);
+    return plan;
+  };
+  const QUESTION = 'Write the 2 missing posts now?';
+
+  test.each(['', 'y', 'no', 'yes please', 'ok'])('"%s" sends nothing and changes nothing', async (typed) => {
+    const plan = await finished();
+    const before = await plan.saved();
+    const { deps, ui, labels } = plan.deps([typed]);
+    expect(await main(['resume', ID], deps)).toBe(0);
+    expect(ui.asked).toHaveLength(1);
+    expect(ui.asked[0]).toContain(QUESTION);
+    expect(labels()).toEqual([]);
+    expect(await plan.saved()).toEqual(before);
+  });
+
+  test.each(['yes', ' Yes ', 'হ্যাঁ'])('"%s" writes and checks only those', async (typed) => {
+    const plan = await finished();
+    const { deps, ui, model, labels } = plan.deps([typed],
+      { posts: [answer(['post-2', 'post-4'])], claims: [CLEAN] });
+    expect(await main(['resume', ID], deps)).toBe(0);
+    expect(labels()).toEqual(['posts', 'claims']);
+    expect(model.calls[1]!.prompt).not.toMatch(/post-[13]/);
+    const { ads, captions, posts, issues, step, ...rest } = await plan.saved();
+    expect([ads, captions]).toEqual([plan.state.ads, plan.state.captions]);
+    expect(posts).toEqual([kept[0], post('post-2'), kept[1], post('post-4')]);
+    expect([step, issues]).toEqual(['done', [issue]]);
+    expect(rest).not.toHaveProperty('postsToWrite');
+    expect(ui.text).not.toContain('plan-old');
+    expect(await readFile(plan.store.planFile(ID), 'utf8')).toContain('### New post post-4');
+  });
+
+  test('a stop keeps the finished posts as they are, also after another resume', async () => {
+    const plan = await finished();
+    const first = plan.deps(['yes'], { posts: [answer(['post-2', 'post-4'])], claims: [new ProviderError('No credit')] });
+    expect(await main(['resume', ID], first.deps)).toBe(1);
+    const text = await readFile(plan.store.planFile(ID), 'utf8');
+    expect(text).toContain('### New post post-3');
+    expect(text).toMatch(/2 new posts.*not written yet/);
+    const second = plan.deps([], { claims: [CLEAN] });
+    expect(await main(['resume', ID], second.deps)).toBe(0);
+    expect(second.labels()).toEqual(['claims']);
+    const saved = await plan.saved();
+    expect([saved.posts![0], saved.issues]).toEqual([kept[0], [issue]]);
+    expect(second.ui.text).not.toContain('plan-old');
+  });
+
+  test('a new post that repeats a finished one is the one that is rewritten', async () => {
+    const plan = await finished();
+    const again = { posts: [postReply('post-2', { scene: kept[1]!.scene }), postReply('post-4')] };
+    const { deps, labels } = plan.deps(['yes'], { posts: [again], claims: [CLEAN, CLEAN], 'rewrite-post': [fixed(postReply('post-2'))] });
+    expect(await main(['resume', ID], deps)).toBe(0);
+    expect(labels()).toEqual(['posts', 'claims', 'rewrite-post', 'claims']);
+    expect((await plan.saved()).issues).toEqual([issue]);
   });
 });
 

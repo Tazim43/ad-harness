@@ -8,7 +8,8 @@ type Needs = Pick<Deps, 'ui' | 'store'>;
 
 /**
  * Saves a finished plan and writes its plan.md. `previous` is the state that the file was written
- * from, if that is known. A file that differs from it may hold the owner's notes, so it is kept.
+ * from, if that is known. A file that differs from it, and from the one written before the new posts,
+ * may hold the owner's notes, so it is kept.
  */
 export async function savePlan(
   state: PlanState, previous: PlanState | undefined, { ui, store }: Needs,
@@ -17,21 +18,26 @@ export async function savePlan(
   await store.save({ ...state, planUnwritten: true });
   const text = renderPlan(state);
   const existing = await store.readPlan(state.id);
-  const known = previous && renderPlan(previous);
-  if (existing !== undefined && existing !== text && existing !== known) {
+  const known = [state, ...(previous ? [previous] : []), { ...state, step: 'posts' as const }].map(renderPlan);
+  if (existing !== undefined && !known.includes(existing)) {
     const kept = await store.keepOldPlan(state.id);
     if (kept) ui.say(`I am writing plan.md again. The file that was there, with any notes of yours, is now ${kept}`);
   }
   await store.writePlan(state.id, text);
-  const written: PlanState = { ...state, planUnwritten: undefined };
+  const written: PlanState = { ...state, planUnwritten: undefined,
+    ...(state.step === 'done' && { postsToWrite: undefined }) };
   await store.save(written);
   return written;
 }
 
+/** True when plan.md is missing or older than the saved plan. */
+export const needsPlanFile = ({ planUnwritten, id }: PlanState, store: Deps['store']) =>
+  planUnwritten === true || !existsSync(store.planFile(id));
+
 /** Says where the finished plan is. Writes it only if it is missing or out of date. */
 export async function showPlan(state: PlanState, deps: Needs): Promise<PlanState> {
   const file = deps.store.planFile(state.id);
-  const shown = state.planUnwritten || !existsSync(file)
+  const shown = needsPlanFile(state, deps.store)
     ? await savePlan(state, undefined, deps) : state;
   const { ads = [], posts = [], issues = [] } = shown;
   const flaggedIn = (all: { id: string }[]) =>

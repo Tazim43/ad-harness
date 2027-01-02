@@ -12,7 +12,8 @@ import { calculateNumbers, currencyOf } from './review.js';
 
 /** Everything that rests on an approved strategy. */
 export const WITHOUT_ADS = {
-  approvedAt: undefined, ads: undefined, captions: undefined, posts: undefined, issues: undefined,
+  approvedAt: undefined, ads: undefined, captions: undefined, posts: undefined, postsToWrite: undefined,
+  issues: undefined,
 } satisfies Partial<PlanState>;
 
 /**

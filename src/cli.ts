@@ -3,12 +3,13 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Deps } from './deps.js';
+import { missingPosts } from './calendar.js';
 import { getFact } from './facts.js';
 import { runFlow } from './flow.js';
 import { BadOutputError, ProviderError, type ModelProvider } from './models/types.js';
 import { oneLine } from './output/text.js';
 import { PhotoError } from './photo.js';
-import { showPlan } from './plan-file.js';
+import { needsPlanFile, savePlan, showPlan } from './plan-file.js';
 import { PlaybookError } from './playbooks.js';
 import { findModel, findPlaybooks, showNoticeOnce } from './setup.js';
 import { filePlanStore, PlanError, type PlanState, type PlanStore } from './state.js';
@@ -43,7 +44,7 @@ export async function main(argv: string[], deps: Partial<Deps> = {}): Promise<nu
   try {
     return await session.run(argv);
   } catch (error) {
-    return session.report(error);
+    return await session.report(error);
   } finally {
     process.off('SIGINT', onInterrupt);
     await session.release();
@@ -90,11 +91,15 @@ class Session {
     }
   }
 
-  report(error: unknown): number {
+  async report(error: unknown): Promise<number> {
     const { ui, plan } = this;
     const known = FOR_OWNER.some((type) => error instanceof type);
     ui.say(`\n${known ? (error as Error).message : 'Something went wrong that this tool did not expect.'}`);
-    if (plan) {
+    const state = plan && await this.store.load(plan).catch(() => undefined);
+    if (state && state.step === 'posts' && !needsPlanFile(state, this.store)) {
+      ui.say(`Your ads are ready: ${this.store.planFile(state.id)}\nThe new posts are not finished. `
+        + `To get the posts, type: ad-expert resume ${state.id}`);
+    } else if (plan) {
       ui.say(`Your work is saved in ${this.store.dir(plan)}\nTo continue, type: ad-expert resume ${plan}`);
     }
     return error instanceof StoppedError ? 130 : 1;
@@ -116,12 +121,26 @@ class Session {
     if (!state) return 1;
     if (state.step === 'done') {
       // Needs no AI, so broken settings or a missing sign-in must not hide a finished plan.
-      await showPlan(state, this);
+      const shown = await showPlan(state, this);
+      const missing = missingPosts(shown);
+      if (missing.length > 0) return this.offerPosts(shown, missing);
       return 0;
     }
     const deps = await this.deps();
     if (await this.signInMissing(deps.model)) return 1;
     await runFlow(state, this.stoppable(deps));
+    return 0;
+  }
+
+  /** Writes the missing posts of a finished plan, if the owner clearly says yes. The rest stays as it is. */
+  private async offerPosts(state: PlanState, missing: string[]): Promise<number> {
+    const typed = await this.ui.ask(`Write the ${missing.length} missing ${missing.length === 1 ? 'post' : 'posts'} now? `
+      + 'Type "yes" to write them. Anything else leaves the plan as it is.');
+    if (!['yes', 'হ্যাঁ'.normalize()].includes(typed.normalize().trim().toLowerCase())) return 0;
+    const deps = await this.deps();
+    if (await this.signInMissing(deps.model)) return 1;
+    const next = await savePlan({ ...state, step: 'posts', postsToWrite: missing }, state, this);
+    await runFlow(next, this.stoppable(deps));
     return 0;
   }
 

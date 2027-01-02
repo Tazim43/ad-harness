@@ -1,4 +1,4 @@
-import { newPostIds, planCalendar } from './calendar.js';
+import { newPostIds, pendingPosts, planCalendar } from './calendar.js';
 import { checkAd, checkCaption, checkPosts, checkSet } from './checks.js';
 import type { Deps } from './deps.js';
 import { BadOutputError } from './models/types.js';
@@ -181,6 +181,11 @@ export async function checkAndFix(state: PlanState, deps: Deps): Promise<PlanSta
 
 // The new posts. They come after the ads, whose issues stay as they are.
 
+/** As many as one request writes or checks. */
+const inGroups = <T>(items: T[]): T[][] =>
+  Array.from({ length: Math.ceil(items.length / POSTS_AT_ONCE) }, (_, index) =>
+    items.slice(index * POSTS_AT_ONCE, (index + 1) * POSTS_AT_ONCE));
+
 async function savePosts(deps: Deps, state: PlanState, posts: Post[]): Promise<PlanState> {
   const next = { ...state, posts };
   await deps.store.save(next);
@@ -198,38 +203,42 @@ export async function producePosts(state: PlanState, deps: Deps): Promise<PlanSt
   const inOrder = (posts: Post[]) => wanted.flatMap((id) => posts.find((post) => post.id === id) ?? []);
   let current: PlanState = { ...state, posts: inOrder(state.posts ?? []) };
   const missing = wanted.filter((id) => !current.posts!.some((post) => post.id === id));
-  for (let start = 0; start < missing.length; start += POSTS_AT_ONCE) {
-    const written = await unlessUnusable(
-      writePosts(deps, current, missing.slice(start, start + POSTS_AT_ONCE)));
+  for (const ids of inGroups(missing)) {
+    const written = await unlessUnusable(writePosts(deps, current, ids));
     if (written) current = await savePosts(deps, current, inOrder([...current.posts!, ...written]));
   }
   return current;
 }
 
-/** Checks the new posts like the ads, and rewrites each that failed up to twice. */
+/** Checks the pending posts like the ads, and rewrites each that failed up to twice. */
 export async function checkAndFixPosts(state: PlanState, deps: Deps): Promise<PlanState> {
-  if (!state.posts?.length) return state;
+  const pending = new Set(pendingPosts(state));
+  if (!state.posts?.some(({ id }) => pending.has(id))) return state;
   let current = state;
   let claims: Issue[] = [];
   const checked = new Set<Post>();
   const rewrites = new Map<string, number>();
 
   for (;;) {
-    const posts = current.posts!;
-    const ids = new Set(posts.map(({ id }) => id));
-    const newPosts = posts.filter((post) => !checked.has(post));
-    const { ran, found } = await claimIssues(deps, current, [], [], newPosts);
-    claims = [...claims.filter(({ adId }) => !newPosts.some(({ id }) => id === adId)), ...found];
-    if (ran) for (const post of newPosts) checked.add(post);
+    const posts = current.posts!.filter(({ id }) => pending.has(id));
+    const finished = current.posts!.filter(({ id }) => !pending.has(id));
+    // In groups, so that one answer that cannot be used does not leave every post unchecked.
+    for (const group of inGroups(posts.filter((post) => !checked.has(post)))) {
+      const { ran, found } = await claimIssues(deps, current, [], [], group);
+      claims = [...claims.filter(({ adId }) => !group.some(({ id }) => id === adId)), ...found];
+      if (ran) for (const post of group) checked.add(post);
+    }
 
     const context = { ...checkContext(current, deps), callToActions: [] };
     const issues = [...posts.flatMap(({ caption }) => checkCaption(caption, context)),
-      ...checkPosts(posts, current.captions ?? []), ...claims];
+      // The finished ones come first, so that a repeat is found in the post that may still change.
+      ...checkPosts([...finished, ...posts], current.captions ?? []).filter(({ adId }) => pending.has(adId)),
+      ...claims];
     const problemsOf = (id: string) => issues.filter(({ adId, rule }) => adId === id && rule !== NOT_CHECKED);
     const bad = posts.filter(({ id }) => problemsOf(id).length > 0 && (rewrites.get(id) ?? 0) < MOST_REWRITES);
     if (bad.length === 0) {
-      const ofAds = (state.issues ?? []).filter(({ adId }) => !ids.has(adId));
-      return { ...current, issues: [...ofAds, ...issues] };
+      const others = (state.issues ?? []).filter(({ adId }) => !pending.has(adId));
+      return { ...current, issues: [...others, ...issues] };
     }
     // Without a usable answer, the old post stays with its issues, and the try counts.
     for (const post of bad) {

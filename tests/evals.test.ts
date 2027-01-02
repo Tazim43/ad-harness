@@ -107,7 +107,7 @@ function preparedModel(sample: Sample): ModelProvider & { calls: (ModelRequest<u
             return { id, purpose: PURPOSES[0], scene: `${place} ${place}a ${place}b.`, ...text,
               versions: text.versions.map((one) => ({ ...one,
                 opening: `${(one.language === 'bangla' ? BANGLA : ANGLES)[Number(id.slice(5))]}?`,
-                body: one.language === 'bangla' ? 'আজ কেমন দিন?' : 'How is the day?' })) };
+                body: `${(one.language === 'bangla' ? BANGLA : ANGLES)[Number(id.slice(5))]}.` })) };
           }) };
         case 'claims': return { issues: [] };
         default: throw new Error(`No prepared answer for "${req.label}"`);
@@ -265,8 +265,9 @@ describe('choosing and counting', () => {
     // 1 request for the 4 posts, 2 rewrites of each, and a claim check at first and after each
     // rewrite: 1 + 8 + 9 = 18, each tried up to 3 times.
     expect(mostCalls(work) - mostCalls({ ...work, newPosts: 0 })).toBe(54);
-    // 6 posts need 2 requests: 2 + 12 + 13 = 27.
-    expect(mostCalls({ ...work, newPosts: 6 }) - mostCalls({ ...work, newPosts: 0 })).toBe(81);
+    // 6 posts are written in 2 requests and checked in 2. At worst, one post is rewritten at a time and
+    // no check gives an answer, so both groups are checked 1 + 12 times: 2 + 12 + 2 x 13 = 40.
+    expect(mostCalls({ ...work, newPosts: 6 }) - mostCalls({ ...work, newPosts: 0 })).toBe(120);
   });
 });
 

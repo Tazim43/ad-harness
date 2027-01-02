@@ -44,26 +44,28 @@ const RESEARCH_CALLS = 1 + TOPICS.length;
 /** What one sample has to write. */
 interface Work { stages: Stage[]; newPosts: number }
 
-/** The requests that write the new posts. */
+/** The requests that write the new posts, or that check all of them once. */
 const postCalls = (newPosts: number) => Math.ceil(newPosts / POSTS_AT_ONCE);
 
 /** The requests of one sample when nothing needs to be rewritten. */
 const usualCalls = ({ stages, newPosts }: Work) => 4 + RESEARCH_CALLS + TOPICS.length + 2 * stages.length + 1
-  + postCalls(newPosts) + (newPosts > 0 ? 1 : 0);
+  + 2 * postCalls(newPosts);
 
 /**
  * The most calls one sample can make: the first questions, the research, buyers, review and strategy; ads and
  * captions for each campaign; then each ad and caption rewritten twice, with a new caption and a new
  * claim check each time; and every one of these tried three times. A search is never tried again.
  * The buyers and the strategy may each be asked once more without the web findings.
- * The new posts are written in groups, and each is rewritten twice, with a new claim check each time.
+ * The new posts are written and checked in groups, and each is rewritten twice. At worst, they are rewritten
+ * one at a time while no check gives an answer, so every group is checked again after each rewrite.
  */
 export function mostCalls({ stages, newPosts }: Work): number {
   const ads = stages.reduce((sum, stage) => sum + stage.newAds, 0);
   const rewrites = 4 * ads;
   const newCaptions = 2 * ads;
   const claimChecks = rewrites + 1;
-  const forPosts = newPosts === 0 ? 0 : postCalls(newPosts) + 2 * newPosts + 2 * newPosts + 1;
+  const postRewrites = 2 * newPosts;
+  const forPosts = postCalls(newPosts) + postRewrites + postCalls(newPosts) * (postRewrites + 1);
   return (4 + RESEARCH_CALLS + 2 * stages.length + rewrites + newCaptions + claimChecks + forPosts) * TRIES
     + 2 + TOPICS.length;
 }

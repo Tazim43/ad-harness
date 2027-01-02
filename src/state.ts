@@ -217,6 +217,8 @@ export const PlanStateSchema = z.strictObject({
   captions: z.array(CaptionSchema).optional(),
   /** New posts for the calendar. Missing when it needs none, and in plans finished before there were any. */
   posts: z.array(PostSchema).optional(),
+  /** The only posts to write and check, when the owner asks for the missing ones of a finished plan. */
+  postsToWrite: z.array(z.string()).optional(),
   /** Problems that are still there after the rewrites. */
   issues: z.array(IssueSchema).optional(),
   /** plan.md is missing or older than this state, because it has not been written yet. */

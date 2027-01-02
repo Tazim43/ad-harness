@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { commandIn } from '../answers.js';
+import { pendingPosts } from '../calendar.js';
 import { checkPosts, REPEATED_SCENE } from '../checks.js';
 import type { Deps } from '../deps.js';
 import { buildImagePrompt, FIXED_IMAGE_TEXT } from '../image-prompt.js';
@@ -112,11 +113,13 @@ export async function fixImage(
   const fixed: PlanState = { ...state,
     ...(ad ? { ads: ads.map((one) => (one === ad ? { ...ad, scene } : one)) }
       : { posts: posts.map((one) => (one === post ? { ...post, scene } : one)) }) };
-  const finished = state.step === 'done';
+  // While the posts are written, the ads have passed their last check, so the issue must be kept now.
+  const checked = state.step === 'done' || state.step === 'posts';
+  // A post that may still change is not in the file yet.
+  const inFile = checked && !pendingPosts(state).includes(id);
   const keep = async (found: Issue[], previous: PlanState): Promise<PlanState> => {
-    // While the posts are written, the ads have passed their last check, so the issue must be kept now.
-    const next = finished || state.step === 'posts' ? { ...fixed, issues: issuesAfter(fixed, id, found) } : fixed;
-    if (finished) return savePlan(next, previous, deps);
+    const next = checked ? { ...fixed, issues: issuesAfter(fixed, id, found) } : fixed;
+    if (inFile) return savePlan(next, previous, deps);
     await store.save(next);
     return next;
   };
@@ -141,7 +144,7 @@ export async function fixImage(
     issue.adId === id && issue.rule === REPEATED_SCENE) : [])];
   ui.say(shown.length === 0 ? 'The check found no problem in it. It is not perfect, so look at the picture with care.'
     : shown.map((issue) => `Check: ${oneLine(ownerText(issue))}`).join('\n'));
-  ui.say(finished ? `It is also in your plan: ${store.planFile(state.id)}`
+  ui.say(inFile ? `It is also in your plan: ${store.planFile(state.id)}`
     : 'It is saved, and will be in the plan when the plan is finished.');
   return next;
 }

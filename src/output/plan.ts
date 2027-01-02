@@ -1,3 +1,4 @@
+import { pendingPosts } from '../calendar.js';
 import { getFact } from '../facts.js';
 import type { PlanState } from '../state.js';
 import type { Review } from '../steps/review.js';
@@ -123,7 +124,16 @@ function measuringSection(state: PlanState, strategy: Strategy): string[] {
   ];
 }
 
-export function renderPlan(state: PlanState): string {
+/** Without posts that may still change, so that the file stays the same until all of them are done. */
+function withoutPending(state: PlanState): PlanState {
+  const pending = new Set(pendingPosts(state));
+  return pending.size === 0 ? state : { ...state,
+    posts: state.posts?.filter(({ id }) => !pending.has(id)),
+    issues: state.issues?.filter(({ adId }) => !pending.has(adId)) };
+}
+
+export function renderPlan(given: PlanState): string {
+  const state = withoutPending(given);
   const { strategy } = state;
   const gap = researchGap(state.research);
   return `${[
