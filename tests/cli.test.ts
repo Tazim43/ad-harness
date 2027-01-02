@@ -249,6 +249,17 @@ describe('the folder', () => {
     expect(ui.text).toContain('plan.md');
   });
 
+  test('a finished plan opens when the settings and playbooks are broken', async () => {
+    const plan = await planAt();
+    await main(['resume', ID], plan.deps([APPROVE], replies()).deps);
+    process.chdir(plan.root);
+    await mkdir('playbooks');
+    await writeFile('ad-expert.config.json', 'broken');
+    const { ui } = plan.deps([]);
+    expect(await main(['resume', ID], { ui })).toBe(0);
+    expect(ui.text).toContain('plan.md');
+  });
+
   test('uses the playbooks and settings of the current folder when they are there', async () => {
     const plan = await planAt({ facts: FACTS });
     process.chdir(plan.root);
@@ -257,7 +268,9 @@ describe('the folder', () => {
     expect(await main(['resume', ID], { ui: first.ui, model: first.model })).toBe(1);
     expect(first.ui.text).toContain('questions.md is missing');
     await rm('playbooks', { recursive: true });
-    for (const settings of ['{"provider": "sk-ant-secret', '{"provider": "claude", "key": "sk-ant-secret"}']) {
+    for (const settings of ['{"provider": "sk-ant-secret', '{"provider": "claude", "key": "sk-ant-secret"}',
+      '{"provider": "sk-ant-secret", "model": "m", "effort": "low"}',
+      '{"provider": "claude", "model": "m", "effort": "sk-ant-secret"}']) {
       await writeFile('ad-expert.config.json', settings);
       const second = plan.deps([]);
       expect(await main(['resume', ID], { ui: second.ui })).toBe(1);

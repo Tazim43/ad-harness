@@ -28,6 +28,10 @@ afterEach(async () => {
 });
 
 const at = (key: string, facts = FACTS) => facts.findIndex((fact) => fact.key === key);
+/** Open answers stand after the given ones. FACTS leaves the goal and past spending open. */
+const openAt = (index: number, facts = FACTS) => facts.length + index;
+const extraFact = (key: string, text: string) =>
+  ({ key, label: `Question ${key}?`, text, source: 'you' as const });
 const numbersOf = (facts = FACTS) => calculateNumbers(facts, playbooks) as Numbers;
 const twice = () => {
   const one = replies();
@@ -167,7 +171,7 @@ describe('changing a fact', () => {
 
   test('changing nothing keeps the strategy', async () => {
     const plan = await planAt({ ...oldWork(), step: 'approval', approvedAt: undefined });
-    const { deps, labels } = plan.deps([CHANGE_FACT, FACTS.length, CHANGE_FACT, at('price'), 'skip',
+    const { deps, labels } = plan.deps([CHANGE_FACT, openAt(2), CHANGE_FACT, at('price'), 'skip',
       CHANGE_FACT, at('channel'), 'skip', CHANGE_FACT, at('price'), '1000']);
     await expect(runFlow(plan.state, deps)).rejects.toThrow(StoppedError);
     expect(labels()).toEqual([]);
@@ -270,6 +274,121 @@ describe('changing a fact', () => {
   });
 });
 
+describe('answers that are still open', () => {
+  test('a skipped goal can be changed at approval', async () => {
+    const plan = await planAt({ ...oldWork(), step: 'approval', skipped: ['goal', 'Who sews it?'] });
+    const { deps, ui } = plan.deps([CHANGE_FACT, openAt(0), 1, APPROVE], replies());
+    const menus: string[][] = [];
+    const chooseOr = ui.chooseOr.bind(ui);
+    ui.chooseOr = (question, options, other) => { menus.push(options); return chooseOr(question, options, other); };
+    const done = await runFlow(plan.state, deps);
+    expect(menus[1]).toContain('Goal: not answered, the plan aims for orders');
+    expect(menus[1]!.filter((one) => one.includes('not answered'))).toHaveLength(2);
+    expect(ui.asked).toContain('What should this campaign do first of all?');
+    expect(getFact(done.facts, 'goal')).toMatchObject({ text: 'messages', source: 'you' });
+    expect(done.skipped).toEqual(['Who sews it?']);
+    expect(done.strategy!.campaigns[0]!.choice).toEqual(playbooks.objectives.messages.whatsapp);
+  });
+
+  test('past results given at approval replace the cost estimate', async () => {
+    const plan = await planAt({ ...oldWork(), step: 'approval', skipped: ['pastSpend', 'pastOrders'] });
+    const { deps } = plan.deps([CHANGE_FACT, openAt(1), '1,400', '4', APPROVE], replies());
+    const done = await runFlow(plan.state, deps);
+    expect(done.strategy!.numbers).toEqual(numbersOf(done.facts));
+    expect(done.strategy!.numbers.expected).toEqual({ low: 35000, high: 35000, source: 'calculated' });
+    expect(done.skipped).toEqual([]);
+  });
+
+  test('lists only what would change something, and skip leaves it open', async () => {
+    const facts = [...factsWith({ resalable: undefined, deliveryPaidBy: { text: 'customer' }, deliveryCost: undefined }),
+      { key: 'pastSpend', label: 'Spent on past ads', text: '$0.00', value: 0, source: 'you' as const }];
+    const plan = await planAt({ ...oldWork(), facts });
+    const { deps, ui } = plan.deps([openAt(0, facts), 'skip']);
+    let menu: string[] = [];
+    const choose = ui.choose.bind(ui);
+    ui.choose = (question, options) => { menu = options; return choose(question, options); };
+    expect(await changeFact(plan.state, deps)).toBe(plan.state);
+    expect(menu.slice(facts.length)).toEqual(['Delivery cost: not answered',
+      'Returned products can be sold again: not answered, the plan assumes they can',
+      'Goal: not answered, the plan aims for orders', 'None of them']);
+  });
+});
+
+describe('public answers with a number, after a new price or currency', () => {
+  const facts = [...FACTS, extraFact('extra:1', 'Only $1000 this week'), extraFact('extra:2', 'Fits a 15 inch laptop'),
+    extraFact('extra:3', 'Two for ১৯০০'), { ...extraFact('extra:4', 'Supplier wants 300'), private: true },
+    extraFact('extra:5', 'Mothers love it')];
+
+  test('are confirmed, corrected or removed before anything is written', async () => {
+    const plan = await planAt({ facts });
+    const first = plan.deps([CHANGE_FACT, at('price', facts), '1200', 1, 'skip', 1, 'Only $1200 this week', 0, 0], twice());
+    await expect(runFlow(plan.state, first.deps)).rejects.toThrow(StoppedError);
+    expect(first.labels()).toEqual(['buyers', 'review', 'strategy']);
+    const second = plan.deps(['skip', 2], replies());
+    await expect(runFlow(await plan.saved(), second.deps)).rejects.toThrow(StoppedError);
+    expect(second.ui.asked.join()).toContain('Two for ১৯০০');
+    expect(second.ui.asked.join()).not.toContain('laptop');
+    const saved = await plan.saved();
+    expect(saved.step).toBe('approval');
+    expect(saved.facts.filter(({ key }) => key.startsWith('extra:')).map(({ text, private: hidden }) => [text, hidden]))
+      .toEqual([['Only $1200 this week', undefined], ['Fits a 15 inch laptop', undefined],
+        ['Supplier wants 300', true], ['Mothers love it', undefined]]);
+  });
+
+  test('a product with a number can be corrected but not removed', async () => {
+    const plan = await planAt({ facts: factsWith({ product: { text: '2 bags for $1000' } }) });
+    const { deps, ui } = plan.deps([CHANGE_FACT, at('price'), '1200', 1, '2 bags for $1200', 0], twice());
+    const options: string[][] = [];
+    const chooseOr = ui.chooseOr.bind(ui);
+    ui.chooseOr = (question, list, other) => { options.push(list); return chooseOr(question, list, other); };
+    await expect(runFlow(plan.state, deps)).rejects.toThrow(StoppedError);
+    expect(getFact((await plan.saved()).facts, 'product')?.text).toBe('2 bags for $1200');
+    expect(options.find((list) => list[0]!.includes('still right'))).toHaveLength(2);
+  });
+
+  test('are left alone after any other change', async () => {
+    const plan = await planAt({ facts });
+    const { deps } = plan.deps([CHANGE_FACT, at('budget', facts), '4500'], twice());
+    await expect(runFlow(plan.state, deps)).rejects.toThrow(StoppedError);
+    expect((await plan.saved()).step).toBe('approval');
+  });
+});
+
+test('names the strategy request that a changed fact drops, also after a stop', async () => {
+  const plan = await planAt({ ...oldWork(), step: 'approval' });
+  const first = plan.deps([CHANGE_STRATEGY, 'Aim at students', CHANGE_FACT, at('price'), '1200'],
+    { strategy: [strategyReply()], buyers: [new ProviderError('offline')] });
+  await expect(runFlow(plan.state, first.deps)).rejects.toThrow('offline');
+  expect(first.ui.text).toContain('"Aim at students"');
+  const second = plan.deps([CHANGE_STRATEGY, 'Aim at students again'],
+    { ...replies(), strategy: [strategyReply(), strategyReply()] });
+  await expect(runFlow(await plan.saved(), second.deps)).rejects.toThrow(StoppedError);
+  expect(second.model.calls.find(({ label }) => label === 'strategy')!.prompt).not.toContain('students');
+  expect(second.ui.said.filter((one) => one.includes('"Aim at students"'))).toHaveLength(1);
+});
+
+test('a plan at approval without a strategy goes back to the review', async () => {
+  const plan = await planAt({ step: 'approval' });
+  const { deps, labels } = plan.deps([], replies());
+  await expect(runFlow(plan.state, deps)).rejects.toThrow(StoppedError);
+  expect(labels()).toEqual(['buyers', 'review', 'strategy']);
+  expect((await plan.saved()).strategy).toBeDefined();
+});
+
+test('a failed offer review does not ask for the buyers again, unless a fact changes', async () => {
+  const plan = await planAt();
+  const first = plan.deps([], { ...replies(), review: [new ProviderError('offline')] });
+  await expect(runFlow(plan.state, first.deps)).rejects.toThrow('offline');
+  const second = plan.deps([], replies());
+  await expect(runFlow(await plan.saved(), second.deps)).rejects.toThrow(StoppedError);
+  expect(second.labels()).toEqual(['review', 'strategy']);
+  const saved = await plan.saved();
+  expect(saved.review).toMatchObject({ ...BUYERS, ...REVIEW });
+  expect(saved.buyersFound).toBeUndefined();
+  const changed = await changeFact({ ...plan.state, buyersFound: BUYERS }, plan.deps([at('price'), '1200']).deps);
+  expect(changed.buyersFound).toBeUndefined();
+});
+
 describe('numbers that need the owner', () => {
   const books = { ...playbooks, structure: { ...playbooks.structure, costPerOrderPercentOfPrice: null } };
 
@@ -361,6 +480,52 @@ describe('resuming', () => {
     await runFlow(plan.state, deps);
     expect(await readFile(file, 'utf8')).toBe('my own notes');
     expect(labels()).toEqual([]);
+  });
+});
+
+describe('plan.md', () => {
+  const picture = () => ({ 'fix-image': [{ scene: 'A bright kitchen.' }], claims: [CLEAN] });
+  const files = async (plan: Awaited<ReturnType<typeof planAt>>) =>
+    (await readdir(plan.store.dir(ID))).filter((name) => name.endsWith('.md')).sort();
+
+  test('keeps the notes of the owner in a copy before it is written again', async () => {
+    const plan = await planAt({ ...oldWork(), step: 'done' });
+    await runFlow(plan.state, plan.deps([]).deps);
+    const first = await fixImage(await plan.saved(), plan.deps([], picture()).deps, 'single-1', 'dark');
+    expect(await files(plan)).toEqual(['plan.md']);
+
+    let state = first;
+    for (const number of [1, 2]) {
+      await writeFile(plan.store.planFile(ID), `my notes ${number}`);
+      const { deps, ui } = plan.deps([], picture());
+      state = await fixImage(state, deps, 'single-1', 'dark');
+      expect(ui.said.filter((one) => one.includes(`plan-old-${number}.md`))).toHaveLength(1);
+      expect(await readFile(join(plan.store.dir(ID), `plan-old-${number}.md`), 'utf8')).toBe(`my notes ${number}`);
+    }
+    expect(await files(plan)).toEqual(['plan-old-1.md', 'plan-old-2.md', 'plan.md']);
+    expect(await readFile(plan.store.planFile(ID), 'utf8')).toContain('A bright kitchen.');
+  });
+
+  test.each(['fix-image', 'the last step'])('is written on resume when writing failed in %s', async (where) => {
+    const fixing = where === 'fix-image';
+    const plan = await planAt({ ...oldWork(), step: fixing ? 'done' : 'checks' });
+    if (fixing) await writeFile(plan.store.planFile(ID), 'my notes');
+    const first = plan.deps([], picture());
+    const full = { ...plan.store, writePlan: () => Promise.reject(new Error('disk full')) };
+    const deps = { ...first.deps, store: full };
+    await expect(fixing ? fixImage(plan.state, deps, 'single-1', 'dark') : runFlow(plan.state, deps))
+      .rejects.toThrow('disk full');
+    const saved = await plan.saved();
+    expect(saved).toMatchObject({ step: 'done', planUnwritten: true });
+
+    const again = plan.deps([]);
+    const done = await runFlow(saved, again.deps);
+    expect(again.labels()).toEqual([]);
+    expect(done.planUnwritten).toBeUndefined();
+    expect((await plan.saved()).planUnwritten).toBeUndefined();
+    expect(await readFile(plan.store.planFile(ID), 'utf8')).toContain(fixing ? 'A bright kitchen.' : '# Leather bag');
+    if (fixing) expect(await readFile(join(plan.store.dir(ID), 'plan-old-1.md'), 'utf8')).toBe('my notes');
+    else expect(await files(plan)).toEqual(['plan.md']);
   });
 });
 

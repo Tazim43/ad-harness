@@ -8,6 +8,7 @@ import { runFlow } from './flow.js';
 import { BadOutputError, ProviderError, type ModelProvider } from './models/types.js';
 import { oneLine } from './output/text.js';
 import { PhotoError } from './photo.js';
+import { showPlan } from './plan-file.js';
 import { PlaybookError } from './playbooks.js';
 import { findModel, findPlaybooks, showNoticeOnce } from './setup.js';
 import { filePlanStore, PlanError, type PlanState, type PlanStore } from './state.js';
@@ -50,12 +51,12 @@ export async function main(argv: string[], deps: Partial<Deps> = {}): Promise<nu
 }
 
 class Session {
-  private readonly store: PlanStore;
+  readonly store: PlanStore;
   /** The plan that is open, for the message after a stop. */
   private plan: string | undefined;
 
   constructor(
-    private readonly ui: Ui, private readonly given: Partial<Deps>, private readonly signal: AbortSignal,
+    readonly ui: Ui, private readonly given: Partial<Deps>, private readonly signal: AbortSignal,
   ) {
     this.store = given.store ?? filePlanStore(join(process.cwd(), 'plans'));
   }
@@ -109,8 +110,13 @@ class Session {
   private async resume(id: string | undefined): Promise<number> {
     const state = await this.open(id);
     if (!state) return 1;
+    if (state.step === 'done') {
+      // Needs no AI, so broken settings or a missing sign-in must not hide a finished plan.
+      await showPlan(state, this);
+      return 0;
+    }
     const deps = await this.deps();
-    if (state.step !== 'done' && await this.signInMissing(deps.model)) return 1;
+    if (await this.signInMissing(deps.model)) return 1;
     await runFlow(state, this.stoppable(deps));
     return 0;
   }

@@ -4,9 +4,9 @@ import type { Deps } from '../deps.js';
 import { buildImagePrompt, FIXED_IMAGE_TEXT } from '../image-prompt.js';
 import { asData, askModel, DATA_RULE } from '../models/ask.js';
 import { BadOutputError } from '../models/types.js';
-import { renderPlan } from '../output.js';
 import { ownerText } from '../output/issues.js';
 import { oneLine } from '../output/text.js';
+import { savePlan } from '../plan-file.js';
 import { NOT_CHECKED } from '../produce.js';
 import { withProgress } from '../progress.js';
 import type { PlanState } from '../state.js';
@@ -84,16 +84,17 @@ export async function fixImage(
     ...state, ads: state.ads!.map((one) => (one === ad ? { ...ad, scene } : one)),
   };
   const finished = state.step === 'done';
-  const keep = async (found: Issue[]): Promise<PlanState> => {
-    const next: PlanState = !finished ? fixed : { ...fixed, issues: [
-      ...(state.issues ?? []).filter((issue) => issue.adId !== adId || issue.part !== 'image'), ...found] };
-    await store.save(next);
-    if (finished) await store.writePlan(next.id, renderPlan(next));
-    return next;
+  const keep = async (found: Issue[], previous: PlanState): Promise<PlanState> => {
+    if (!finished) {
+      await store.save(fixed);
+      return fixed;
+    }
+    return savePlan({ ...fixed, issues: [
+      ...(state.issues ?? []).filter((issue) => issue.adId !== adId || issue.part !== 'image'), ...found] }, previous, deps);
   };
 
   // Saved before the check, so that stopping there loses nothing and hides nothing.
-  await keep([notChecked(adId)]);
+  const unchecked = await keep([notChecked(adId)], state);
   ui.say(['New image prompt. Paste it into your image generator and attach your product photo:',
     buildImagePrompt(oneLine(scene))].join('\n\n'));
   let found: Issue[];
@@ -105,7 +106,7 @@ export async function fixImage(
     if (!(error instanceof BadOutputError)) throw error;
     found = [notChecked(adId)];
   }
-  const next = await keep(found);
+  const next = await keep(found, unchecked);
 
   ui.say(found.length === 0 ? 'The check found no problem in it. It is not perfect, so look at the picture with care.'
     : found.map((issue) => `Check: ${oneLine(ownerText(issue))}`).join('\n'));

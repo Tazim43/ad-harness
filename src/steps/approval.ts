@@ -2,7 +2,7 @@ import { commandIn } from '../answers.js';
 import type { Deps } from '../deps.js';
 import { renderStrategy } from '../output.js';
 import type { PlanState } from '../state.js';
-import { changeFact, WITHOUT_ADS } from './change-fact.js';
+import { changeFact, quoteAll, WITHOUT_ADS } from './change-fact.js';
 import { chooseOne } from './choose-one.js';
 
 const APPROVE = 'Yes, write the ads';
@@ -23,7 +23,12 @@ async function askWhatToChange({ ui }: Deps): Promise<string | undefined> {
 /** Shows the strategy and waits for a decision. Only a clear yes leads to the ads. */
 export async function askApproval(state: PlanState, deps: Deps): Promise<PlanState> {
   const { ui, now } = deps;
+  if (!state.strategy) return { ...state, step: 'review' };
   ui.say(renderStrategy(state));
+  if (state.lostRequests?.length) {
+    ui.say(`This strategy does not include what you asked for before: ${quoteAll(state.lostRequests)}. `
+      + `To ask for it again, choose "${CHANGE_STRATEGY}".`);
+  }
   for (;;) {
     const choice = await chooseOne(ui, 'Do you approve this strategy?',
       [APPROVE, CHANGE_STRATEGY, CHANGE_FACT],
@@ -32,7 +37,9 @@ export async function askApproval(state: PlanState, deps: Deps): Promise<PlanSta
     if (choice === 1) {
       const strategyChange = await askWhatToChange(deps);
       // The old strategy stays until the new one is there, because the change builds on it.
-      if (strategyChange) return { ...state, ...WITHOUT_ADS, strategyChange, step: 'strategy' };
+      if (strategyChange) {
+        return { ...state, ...WITHOUT_ADS, lostRequests: undefined, strategyChange, step: 'strategy' };
+      }
     } else {
       const changed = await changeFact(state, deps);
       if (changed !== state) return changed;
