@@ -7,8 +7,10 @@ import type { Stage, StageName } from './structure.js';
 /** Stands with every event, because its date is from a web page. */
 export const CHECK_DATE = 'check the date';
 
-const CHOOSE_WINNERS = 'Choose the winning ads first, with the rule for choosing winners. If the test has '
-  + 'too few orders for that, wait. Every later date then moves by as many days as you wait.';
+const CHOOSE_WINNERS = 'Judge the test first. Choose the winning ads with the rule for choosing winners, which '
+  + 'stands under the Scale campaign. If that gives no clear answer yet, for example because there are too few orders, '
+  + 'wait. The later dates of the ads then move by as many days as you wait. Events keep their dates, and the posts '
+  + 'need not move.';
 
 export interface CalendarDay {
   date: string;

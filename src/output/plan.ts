@@ -4,6 +4,7 @@ import type { PlanState } from '../state.js';
 import type { Review } from '../steps/review.js';
 import { INTERESTS_NOTE, type Strategy } from '../steps/strategy.js';
 import { adBlocks } from './ads.js';
+import { calendarSection, unwrittenPosts } from './calendar.js';
 import {
   adCountLine, BREAK_EVEN_MEANING, budgetLine, CAMPAIGN_NAMES, COST_PER_ORDER,
   GUESSED_SETTINGS, NO_STRATEGY, noRulesReason, NOT_GUARANTEED, numberLines, orderNote, ruleLines,
@@ -132,21 +133,50 @@ function withoutPending(state: PlanState): PlanState {
     issues: state.issues?.filter(({ adId }) => !pending.has(adId)) };
 }
 
+function notDone(state: PlanState): string[] {
+  const gap = researchGap(state.research);
+  const unwritten = unwrittenPosts(state);
+  return ['## What was not done', list([
+    ...(gap ? [inline(gap)] : []),
+    ...(unwritten.length > 0 ? [`Some new posts were not written: ${unwritten.join(', ')}.`] : []),
+    'Nothing was published.',
+  ])];
+}
+
+/** A part of the file, for the list of contents. */
+interface Part {
+  name: string;
+  about: string;
+  blocks: string[];
+}
+
+/** The contents name only the parts that are there. */
+function contents(parts: Part[]): string[] {
+  return ['## What is in this file', list(parts.map(({ name, about }) => `**${name}:** ${about}`))];
+}
+
 export function renderPlan(given: PlanState): string {
   const state = withoutPending(given);
-  const { strategy } = state;
-  const gap = researchGap(state.research);
+  const { strategy, research } = state;
+  const parts: Part[] = [
+    { name: 'Before you publish', about: 'warnings, and what to check yourself.', blocks: beforePublishing(state) },
+    { name: 'Product review', about: 'who may buy, and what may stop them.', blocks: productReview(state.review) },
+    ...(strategy ? [
+      { name: 'Numbers', about: 'what you can spend on ads for one order.', blocks: numbersSection(state, strategy) },
+      { name: 'Campaigns', about: 'the settings for Ads Manager, and each ad with its caption and image prompt.',
+        blocks: campaignSections(state, strategy) },
+      { name: 'Measuring rules', about: 'when to stop an ad or raise the budget.', blocks: measuringSection(state, strategy) },
+    ] : []),
+    { name: 'Calendar', about: 'what to start and post on which day.', blocks: calendarSection(state) },
+    { name: 'New posts', about: 'normal posts for your page, with their captions and image prompts.',
+      blocks: postsSection(state) },
+    { name: 'What I found on the web', about: 'the research, with links.', blocks: research ? findingsSection(research) : [] },
+    { name: 'What was not done', about: 'what the tool could not do, or leaves to you.', blocks: notDone(state) },
+  ].filter(({ blocks }) => blocks.length > 0);
   return `${[
     ...header(state),
-    ...beforePublishing(state),
-    ...productReview(state.review),
-    ...(strategy
-      ? [...numbersSection(state, strategy), ...campaignSections(state, strategy),
-        ...measuringSection(state, strategy)]
-      : [NO_STRATEGY]),
-    ...postsSection(state),
-    ...(state.research ? findingsSection(state.research) : []),
-    '## What was not done',
-    list([...(gap ? [inline(gap)] : []), 'Nothing was published.']),
+    ...(strategy ? [] : [NO_STRATEGY]),
+    ...contents(parts),
+    ...parts.flatMap(({ blocks }) => blocks),
   ].join('\n\n')}\n`;
 }

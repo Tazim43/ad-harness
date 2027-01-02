@@ -4,11 +4,13 @@ import type { Fact } from '../src/facts.js';
 import { buildImagePrompt } from '../src/image-prompt.js';
 import { formatMoney } from '../src/money.js';
 import { FakeModel } from '../src/models/fake.js';
+import { missingPosts } from '../src/calendar.js';
 import { renderPlan, renderStrategy } from '../src/output.js';
+import { PlanStateSchema, type PlanState } from '../src/state.js';
 import { loadPlaybooks, type Playbooks } from '../src/playbooks.js';
-import type { PlanState } from '../src/state.js';
 import type { Ad, Issue } from '../src/steps/ads.js';
 import type { Caption } from '../src/steps/captions.js';
+import type { Post } from '../src/steps/posts.js';
 import { findUnsupportedClaims } from '../src/steps/claims.js';
 import { calculateNumbers, type Numbers } from '../src/steps/review.js';
 import { INTERESTS_NOTE, type Strategy } from '../src/steps/strategy.js';
@@ -565,5 +567,171 @@ describe('plan', () => {
   test('leaves out calendar and follow-up headings', () => {
     const out = renderPlan(stateFor());
     expect(out).not.toMatch(/calendar|follow-?up|results mode/i);
+  });
+});
+
+const event = (eventDate: string, more = {}) => ({ topic: 'events' as const, summary: 'A spring fair opens.',
+  url: 'https://made-up.example/fair', title: 'Fairs', readOn: '2027-01-02', eventDate, ...more });
+const postFor = (id: string, more: Partial<Post> = {}): Post =>
+  ({ id, purpose: 'Answer a worry', scene: `A shelf for ${id}.`, caption: captionFor(id), ...more });
+
+/** A plan with three campaigns over 15 days from Monday, 4 January 2027. 7 posts a week need 5 new ones. */
+function dated(perWeek: number, more: Partial<PlanState> = {}, budget = 2000000): PlanState {
+  const state = stateFor({ budget }, more);
+  state.facts = [...state.facts, fact('startDate', '2027-01-04'),
+    fact('postsPerWeek', String(perWeek), { value: perWeek })];
+  return state;
+}
+const calendarOf = (out: string) => {
+  const from = out.indexOf('## Calendar');
+  expect(from).toBeGreaterThan(-1);
+  return out.slice(from, out.indexOf('\n## ', from + 1));
+};
+/** Each day of the calendar with its lines. */
+const daysOf = (out: string) => calendarOf(out).split('\n- ').slice(1)
+  .filter((entry) => /^\*\*\w+day, /.test(entry) && !entry.includes(' to '));
+const dayOf = (out: string, date: string) => {
+  const found = daysOf(out).filter((entry) => entry.startsWith(`**${date}**`));
+  expect(found, date).toHaveLength(1);
+  return found[0]!;
+};
+
+describe('the calendar', () => {
+  const FIVE = ['1', '2', '3', '4', '5'].map((number) => `post-${number}`);
+  const full = (more: Partial<PlanState> = {}) => dated(7, { posts: FIVE.map((id) => postFor(id)), ...more });
+
+  test('stands after the campaigns and before the posts', () => {
+    const found = headings(renderPlan(full()));
+    const order = ['## Campaign 3', '## Measuring rules', '## Calendar', '## New posts', '## What was not done']
+      .map((start) => found.findIndex((line) => line.startsWith(start)));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  test('shows when each campaign runs, and its first and last day', () => {
+    const out = renderPlan(full());
+    for (const line of ['**Test:** Monday, 4 January 2027 to Friday, 8 January 2027',
+      '**Scale:** Saturday, 9 January 2027 to Monday, 18 January 2027',
+      '**Warm:** Tuesday, 12 January 2027 to Monday, 18 January 2027']) expect(calendarOf(out)).toContain(line);
+    expect(dayOf(out, 'Monday, 4 January 2027')).toContain('Start the Test campaign (Campaign 1)');
+    expect(dayOf(out, 'Friday, 8 January 2027')).toContain('Last day of the Test campaign');
+    const last = dayOf(out, 'Monday, 18 January 2027');
+    expect(last).toContain('Last day of the Scale campaign');
+    expect(last).toContain('Last day of the Warm campaign');
+  });
+
+  test('says on the first day of scale to judge the test, and what moves if the owner waits', () => {
+    const out = renderPlan(full());
+    const scale = dayOf(out, 'Saturday, 9 January 2027');
+    expect(scale).toMatch(/Judge the test first.*wait/);
+    expect(scale.indexOf('Judge the test')).toBeLessThan(scale.indexOf('Start the Scale campaign'));
+    expect(scale).toMatch(/later dates of the ads then move.*Events keep their dates, and the posts need not move/);
+    expect(calendarOf(out).match(/Judge the test first/g)).toHaveLength(1);
+    expect(out).not.toMatch(/every later date/i);
+    expect(renderStrategy(full())).toContain('The later dates of the ads then move too.');
+    expect(renderPlan(dated(3, {}, 300000))).not.toContain('Judge the test');
+  });
+
+  test('names each post with what it is about and where its text is, without the text', () => {
+    const out = renderPlan(full());
+    expect(dayOf(out, 'Monday, 4 January 2027')).toMatch(
+      /ad test-1 \(Angle of test-1\).*in Campaign 1, under "Ad test-1"/);
+    const calendar = calendarOf(out);
+    for (const { id } of full().ads!) expect(calendar.split(`under "Ad ${id}"`)).toHaveLength(2);
+    for (const id of FIVE) {
+      expect(calendar).toMatch(new RegExp(`${id} \\(Answer a worry\\).*under "New post ${id}"`));
+    }
+    expect(calendar).not.toMatch(/Opening|Body|```|Check\b/);
+    expect(out.split('Body test-1')).toHaveLength(3);
+    expect(daysOf(out)).toHaveLength(15);
+  });
+
+  test('lists only days with something to do, in the order of the dates', () => {
+    const out = renderPlan(dated(1, { research: { searchesUsed: 1, doneTopics: [], failedTopics: [], problems: [],
+      findings: [event('2027-01-13'), event('2027-02-20', { summary: 'Too late.' })] } }));
+    const days = daysOf(out).map((entry) => Number(/, (\d+) January/.exec(entry)![1]));
+    expect(days).toEqual([...days].sort((a, b) => a - b));
+    expect(days.length).toBeLessThan(10);
+    expect(days).toEqual(expect.arrayContaining([4, 8, 9, 12, 13, 18]));
+    const fair = dayOf(out, 'Wednesday, 13 January 2027');
+    expect(fair).toContain('A spring fair opens.');
+    expect(fair).toContain('check the date');
+    expect(fair).toContain('<https://made-up.example/fair>');
+    expect(calendarOf(out)).not.toContain('Too late.');
+    expect(calendarOf(out)).toContain('not every caption');
+  });
+
+  test('marks a post that needs checking, but not for a note about the text of the ad', () => {
+    const out = renderPlan(full({ issues: [issue('test-1', 'caption', 'A.'), issue('test-2', 'image', 'B.'),
+      issue('test-3', 'ad', 'C.'), issue('test-4', 'ad', 'D.', 'claims_not_checked'), issue('post-2', 'image', 'E.')] }));
+    const marked = daysOf(out).filter((entry) => entry.includes('**Check'))
+      .map((entry) => /(?:test|scale|warm|post)-\d/.exec(entry)![0]);
+    expect(marked.sort()).toEqual(['post-2', 'test-1', 'test-2', 'test-4']);
+  });
+
+  test('marks posts that are missing, at the end too', () => {
+    const state = full({ posts: FIVE.slice(1).map((id) => postFor(id)),
+      captions: stateFor({ budget: 2000000 }).captions!.slice(1) });
+    expect(missingPosts(state)).toEqual(['post-1']);
+    const out = renderPlan(state);
+    expect(daysOf(out).filter((entry) => entry.includes('**Missing')).map((entry) =>
+      /(?:test|post)-\d/.exec(entry)![0]).sort()).toEqual(['post-1', 'test-1']);
+    expect(out.slice(out.indexOf('## What was not done'))).toMatch(/new post.*not written: post-1/i);
+  });
+
+  test('says which posts are not written yet', () => {
+    const out = renderPlan(full({ step: 'posts', posts: [postFor('post-1')],
+      issues: [issue('post-1', 'caption', 'Not for now.')] }));
+    expect(daysOf(out).filter((entry) => entry.includes('**Not written yet'))).toHaveLength(5);
+    expect(out).not.toMatch(/Not for now|missing/i);
+    expect(out.slice(out.indexOf('## What was not done'))).toContain('post-1, post-2, post-3, post-4, post-5');
+  });
+
+  test('with 0 posts a week shows the ads and says that no posts were planned', () => {
+    const out = renderPlan(dated(0));
+    expect(calendarOf(out)).toMatch(/No normal posts were planned, because.*0 a week/);
+    expect(daysOf(out)).toHaveLength(5);
+    expect(calendarOf(out)).not.toMatch(/test-1|not every caption/);
+    expect(out).not.toContain('## New posts');
+  });
+
+  test('marks dates and numbers that the tool suggested', () => {
+    const state = dated(3);
+    state.facts = state.facts.map((one) => (one.key === 'startDate' ? { ...one, source: 'suggested' } : one));
+    expect(calendarOf(renderPlan(state))).toMatch(/Monday, 4 January 2027 \(my suggestion\)/);
+  });
+
+  test('text from web pages and the model cannot change its structure', () => {
+    const bad = 'x\n# Injected\n<script>';
+    const state = full({ research: { searchesUsed: 1, doneTopics: [], failedTopics: [], problems: [],
+      findings: [event('2027-01-05', { summary: bad, url: 'javascript:alert(1)' })] } });
+    state.ads![0] = adFor('test-1', { angle: bad });
+    const calendar = calendarOf(renderPlan(state));
+    expect(calendar).not.toMatch(/^\s*# Injected/m);
+    expect(calendar).not.toMatch(/(?<!\\)<(?:script|javascript)/);
+  });
+
+  test('is left out of a plan from before it, which still opens', () => {
+    const state = PlanStateSchema.parse(JSON.parse(JSON.stringify(stateFor())));
+    expect(renderPlan(state)).not.toMatch(/calendar/i);
+  });
+});
+
+describe('the contents', () => {
+  const contentsOf = (out: string) => out.split('## What is in this file')[1]!.split('\n## ')[0]!;
+
+  test.each([
+    ['everything', () => dated(7, { posts: [postFor('post-1')], research: { searchesUsed: 1, doneTopics: [],
+      failedTopics: [], problems: [], findings: [event('2027-01-13')] } })],
+    ['an older plan', () => stateFor()],
+    ['no review, one campaign', () => dated(0, { review: undefined }, 300000)],
+    ['no strategy', () => stateFor({}, { strategy: undefined, ads: undefined, captions: undefined })],
+  ])('name every section once, in order: %s', (_, make) => {
+    const out = renderPlan(make());
+    const named = [...contentsOf(out).matchAll(/^- \*\*(.+?):\*\*/gm)].map(([, name]) => name);
+    const sections = [...new Set(headings(out).filter((line) => line.startsWith('## ')).slice(1)
+      .map((line) => line.slice(3).replace(/^(?:Campaign \d.*|How the budget is split)$/, 'Campaigns')))]
+      .filter((name) => name !== 'Warnings');
+    expect(named).toEqual(sections);
   });
 });

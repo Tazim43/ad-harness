@@ -53,7 +53,7 @@ function dateLines({ facts }: PlanState, { stages }: Numbers): string[] {
       `${CAMPAIGN_NAMES[stage]}: ${dateInWords(first)} to ${dateInWords(last)}`),
     `Normal posts: ${posts.text} a week${sourceMark(posts)}`,
     ...(stages.length > 1 ? ['If the test has too few orders to choose the winners, wait before you start '
-      + 'scale. The later dates then move too.'] : []),
+      + 'scale. The later dates of the ads then move too.'] : []),
     'You can change the start date and the number of posts like any other answer.',
   ];
 }

@@ -1,6 +1,6 @@
 # Ad Expert: design
 
-Status: approved by the user on 2027-01-02. Nothing is built yet.
+Status: approved by the user on 2027-01-02. Phases 1 and 2 are built. Phase 3 is not.
 
 Items marked **(my call)** are choices the user has not made. Everything else comes from the request or the conversation.
 
@@ -49,14 +49,15 @@ B was chosen because good questions matter most. It borrows one thing from C: th
 
 Code owns this order. The model cannot skip or reorder steps.
 
-1. **Intake.** The user gives an idea and a photo. The tool asks up to 3 questions at a time.
-2. **Research.** Phase 2 only. Until then the plan says no research was done.
+1. **Intake.** The user gives an idea and a photo. The tool asks up to 3 questions at a time. The start date and the posts per week come last.
+2. **Research.** See below. If none was done, the plan says so.
 3. **Product and offer review.** Buyers, reasons, objections and warnings.
 4. **Campaign strategy.** Code picks the structure and numbers. The model fills in audience and reasoning.
 5. **Approval.** The user approves, or says what to change. Changes return to step 4, or to step 1 if a fact changed. No ads are written before approval.
 6. **Ads, image prompts and captions.**
 7. **Checks.** Failed items are rewritten up to twice, then shown with a clear warning.
-8. **Final plan.** Saved as Markdown.
+8. **New posts**, if the calendar needs any. They pass the same checks as captions.
+9. **Final plan.** Saved as Markdown. If new posts are needed, a first version with the ads is saved before step 8.
 
 Progress is saved after every step and every answer, so a stopped session can continue.
 
@@ -64,7 +65,7 @@ Progress is saved after every step and every answer, so a stopped session can co
 
 - `ad-expert new`: start a plan.
 - `ad-expert resume <plan>`: continue a plan.
-- `ad-expert fix-image <plan> <ad>`: describe what went wrong with a generated image and get a corrected prompt.
+- `ad-expert fix-image <plan> <ad>`: describe what went wrong with a generated image and get a corrected prompt. Works for ads and new posts.
 - `ad-expert results <plan>`: enter results. Phase 3.
 
 ## Intake
@@ -77,10 +78,11 @@ Facts to collect: product, photo, price, margin, delivery cost, return rate, bud
 - Code ends intake when the required facts are known and the model has no question that would change the plan, or when the user types `enough`. Optional questions stop after 4 rounds **(my call)**.
 - Price, product cost or margin, and budget cannot be skipped. Delivery cost and return rate may be unknown. The user then confirms an assumption, which is labelled as an estimate everywhere.
 - The user can answer in Bangla or English.
+- Every plan asks for the start date and the posts per week. 3 posts are suggested. Code asks these two and sends neither answer to the AI. The writer of new posts gets only the month of each post.
 
 ### Facts and where they came from
 
-Every fact is stored with its source: **you**, **calculated**, **estimate**, **photo** or **web**.
+Every fact is stored with its source: **you**, **calculated**, **estimate**, **suggested** (by the tool, and left as it is by the user), **photo** or **web**.
 
 - Ads and captions may make product or offer claims only from **you** facts.
 - Details seen in the photo, such as colour, guide image prompts. They appear in ad text only after the user confirms them.
@@ -112,7 +114,8 @@ If margin and product cost disagree, the tool asks which is right.
 Used in this order:
 
 1. The user's past results: spend divided by orders.
-2. A range from the playbook, labelled as an estimate. If the playbook has no fitting range, the user is asked for the most they expect to pay.
+2. A cost that the user enters, labelled as an estimate **(my call)**.
+3. A range from the playbook, labelled as an estimate. If the playbook has no range, the user is asked for the most they expect to pay.
 
 Code plans with the high end of a range, so the plan is cautious. Web findings may be shown beside the range but do not change it unless the user agrees.
 
@@ -142,8 +145,9 @@ Ordered like Ads Manager: campaign, ad set, ad. Each major choice has a one-line
 - **Campaigns:** stage, objective, audience, budget, days.
 - **Ads:** 3-5 per campaign. Each has a customer type, angle, primary text, headline, call to action and image prompt. No two share an angle. All ads in a stage share one ad set, so the budget is not split by customer type.
 - **Captions:** one per image, written separately from the ad text. Opening line, body, call to action and hashtags, in Bangla, English or both.
-- **Calendar:** organic posts and ads by day.
-- **Follow-up:** replies to common Messenger and WhatsApp questions, an order confirmation and a follow-up message.
+- **Calendar:** organic posts and ads by day. It uses the captions of the ads first, then new posts.
+- **New posts:** each has a caption and an image prompt.
+- **Follow-up (phase 3):** replies to common Messenger and WhatsApp questions, an order confirmation and a follow-up message.
 - **Rules:** what to measure, and when to stop, continue or raise the budget. Code sets the numbers from break-even.
 
 In a later stage that reuses winning ads, the plan names the rule for choosing winners and supplies new variations to test beside them, so it still has 3-5 ads.
@@ -170,12 +174,30 @@ Each ad also lists the facts it used. A separate model check then looks for clai
 
 ## Research (phase 2)
 
+It covers competitor offers, customer worries, season and events, and ad costs, plus what the product needs. Findings are shown at approval, without an extra stop.
+
 - At most 8 searches per plan. Code keeps the count across retries and resumed sessions.
 - Every source is saved with its title, link and date read.
 - Search runs in a separate model call that has no other tools.
 - Findings are reduced to a fixed shape. Code drops any finding whose link was not in the search results.
 - Later steps receive findings as marked outside data, never as instructions.
-- If search fails or the provider has none, the plan continues and says so.
+- If search fails or the provider has none, the plan continues and says so. If the provider refuses the request itself, such as without a sign-in or credit, the plan stops there and can be resumed.
+
+## Phase 2 choices
+
+The user decided:
+
+- The calendar uses the ads' captions first, then new posts with a caption and an image prompt.
+- Posts per week is asked in every plan, and 3 is suggested.
+- The research topics above, and that findings are shown at approval without an extra stop.
+
+Choices made while building **(my call)**:
+
+- The 8 searches are shared out: competitor offers 2, customer worries 2, season and events 1, ad costs 1, the product's own topic 2.
+- A cost the user enters comes before the playbook range. Past results still come first.
+- Web findings never allow a claim in an ad or post.
+- Posts never hold up the ads. A post that cannot be written is listed as missing.
+- Scale follows the test. The warm stage runs during the last days of scale and ends with it. If the user waits before scale, only the ads' later dates move.
 
 ## Results mode (phase 3)
 
@@ -195,7 +217,7 @@ The user enters spend, clicks, messages and orders, for the campaign or per ad. 
 - `playbooks`: loads and validates Markdown files.
 - `output`: terminal display and Markdown plan.
 
-Plans are saved in `plans/<date>-<product>/` with `state.json`, `plan.md` and a copy of the photo.
+Plans are saved in `plans/<date>-<4 letters or digits>/` with `state.json`, `plan.md` and a copy of the photo.
 
 ### Model provider
 
@@ -209,7 +231,7 @@ Product details and the photo are sent to the chosen provider. The tool says so 
 
 ### Playbooks
 
-Markdown files the user can edit: questions, angles, offers, campaign structure, objectives, image prompts, captions, Meta policy, follow-up and measuring. Numbers that code needs sit in a small settings block at the top of the file and are validated on start. A bad value gives an error naming the file and field.
+Markdown files the user can edit: questions, angles, offers, campaign structure, objectives, image prompts, captions, claims, Meta policy and measuring. Follow-up comes in phase 3. Numbers that code needs sit in a small settings block at the top of the file and are validated on start. A bad value gives an error naming the file and field.
 
 Meta's rules and screen names change. They must be checked against Meta's current documentation when the playbooks are written, and each file records the date checked.
 

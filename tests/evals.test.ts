@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
-  chooseSamples, countingModel, main, mostCalls, runSample, saidYes, workOf,
+  chooseSamples, countingModel, main, mostCalls, runSample, saidYes, usualCalls, workOf,
 } from '../evals/run.js';
 import { buildState, loadSamples, SAMPLES_DIR, type Sample } from '../evals/samples.js';
 import { getFact } from '../src/facts.js';
@@ -37,8 +37,9 @@ const numbersOf = (sample: Sample) =>
 
 const daily = (sample: Sample): Sample => ({ ...sample, facts: { ...sample.facts, postsPerWeek: '7' } });
 
-const ANGLES = ['Work', 'Gift', 'Travel', 'Home', 'Study'];
-const BANGLA = ['অফিস', 'উপহার', 'ভ্রমণ', 'বাড়ি', 'পড়াশোনা'];
+// The stages have at most 5 ads, and the samples need at most 5 new posts, numbered from 1.
+const ANGLES = ['Work', 'Gift', 'Travel', 'Home', 'Study', 'Garden'];
+const BANGLA = ['অফিস', 'উপহার', 'ভ্রমণ', 'বাড়ি', 'পড়াশোনা', 'বাগান'];
 
 /** Answers every request of one sample with something that passes the checks. */
 function preparedModel(sample: Sample): ModelProvider & { calls: (ModelRequest<unknown> | SearchRequest)[] } {
@@ -150,6 +151,12 @@ describe('the samples', () => {
     }
   });
 
+  test('one wants no posts, and one needs new posts', () => {
+    expect(samples.filter(({ facts }) => facts.postsPerWeek === '0').map(({ name }) => name)).toEqual(['tiny-budget']);
+    expect(samples.filter((sample) => workOf(sample, playbooks).newPosts > 0).map(({ name }) => name))
+      .toEqual(['home-food']);
+  });
+
   test('the tiny budget sample has a tiny budget', () => {
     expect(numbersOf(samples.find(({ name }) => name === 'tiny-budget')!).warnings).toContain('tiny_budget');
   });
@@ -183,6 +190,15 @@ describe('a run', () => {
       expect(calls).toBeLessThanOrEqual(mostCalls(workOf(sample, playbooks)));
       expect(model.calls.filter((call) => 'maxSearches' in call)).toHaveLength(TOPICS.length);
       expect(plan).not.toContain('No web research was done');
+      const work = workOf(sample, playbooks);
+      // Nothing was rewritten, so the lower number on the screen is exact.
+      expect(calls).toBe(usualCalls(work));
+      const searches = model.calls.flatMap((call) => ('maxSearches' in call ? [call.maxSearches] : []));
+      expect(searches.reduce((sum, one) => sum + one, 0)).toBeLessThanOrEqual(MAX_SEARCHES);
+      expect(plan).toContain('## What I found on the web');
+      expect(plan).toContain('## Calendar');
+      expect(plan.includes('No normal posts were planned')).toBe(sample.facts.postsPerWeek === '0');
+      expect(plan.match(/^### New post post-\d+:/gm) ?? []).toHaveLength(work.newPosts);
       // No photo in the sample, so none is sent.
       expect(model.calls.flatMap((call) => ('images' in call ? call.images ?? [] : []))).toEqual([]);
     });

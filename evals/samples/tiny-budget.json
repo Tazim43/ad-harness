@@ -18,7 +18,7 @@
     "channel": "messenger",
     "adLanguage": "both",
     "startDate": "tomorrow",
-    "postsPerWeek": "3"
+    "postsPerWeek": "0"
   },
   "details": [
     { "about": "Material", "text": "Thick cotton canvas with a hand printed leaf pattern", "ads": true }
