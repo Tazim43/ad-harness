@@ -438,7 +438,7 @@ describe('resuming', () => {
     review: ['buyers', 'review', 'strategy', 'ads', 'captions', 'claims'],
     strategy: ['strategy', 'ads', 'captions', 'claims'],
     approval: ['ads', 'captions', 'claims'], ads: ['ads', 'captions', 'claims'],
-    checks: ['claims'], done: [],
+    checks: ['claims'], posts: [], done: [],
   };
 
   test('resumes at the saved step without repeating earlier requests', async () => {

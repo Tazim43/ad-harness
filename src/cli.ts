@@ -12,14 +12,14 @@ import { showPlan } from './plan-file.js';
 import { PlaybookError } from './playbooks.js';
 import { findModel, findPlaybooks, showNoticeOnce } from './setup.js';
 import { filePlanStore, PlanError, type PlanState, type PlanStore } from './state.js';
-import { askProblem, fixImage } from './steps/fix-image.js';
+import { askProblem, fixImage, picturesOf } from './steps/fix-image.js';
 import { StoppedError, TerminalUi, type Ui } from './ui.js';
 
 const HELP = `Ad Expert plans Facebook and Instagram ads with you.
 
   ad-expert new                     Start a plan
   ad-expert resume <plan>           Continue a plan
-  ad-expert fix-image <plan> <ad>   Get a better image prompt for one ad
+  ad-expert fix-image <plan> <ad>   Get a better image prompt for one ad or new post
   ad-expert help                    Show this help
 
 Press Ctrl-C to stop at any time. Your answers are saved.
@@ -129,20 +129,23 @@ class Session {
     const { ui } = this;
     const state = await this.open(id);
     if (!state) return 1;
-    const { ads = [] } = state;
-    const ad = ads.find((one) => one.id === adId);
-    if (!ad) {
-      const wrong = adId === undefined ? 'Please name the ad.' : `This plan has no ad "${oneLine(adId)}".`;
-      ui.say(ads.length === 0
+    const pictures = picturesOf(state);
+    const picture = pictures.find((one) => one.id === adId);
+    if (!picture) {
+      const kinds = (word: string) =>
+        (pictures.some(({ kind }) => kind === 'post') ? `ad${word} or new post${word}` : `ad${word}`);
+      const wrong = adId === undefined ? `Please name the ${kinds('')}.`
+        : `This plan has no ${kinds('')} "${oneLine(adId)}".`;
+      ui.say(pictures.length === 0
         ? `This plan has no ads yet. To continue it, type: ad-expert resume ${state.id}`
-        : [`${wrong} It has these ads:`,
-          ...ads.map((one) => `  ${one.id}  ${oneLine(one.angle)}`),
-          `For example: ad-expert fix-image ${state.id} ${ads[0]!.id}`].join('\n'));
+        : [`${wrong} It has these ${kinds('s').replace(' or ', ' and ')}:`,
+          ...pictures.map(({ id: name, about }) => `  ${name}  ${oneLine(about)}`),
+          `For example: ad-expert fix-image ${state.id} ${pictures[0]!.id}`].join('\n'));
       return 1;
     }
     const deps = await this.deps();
     if (await this.signInMissing(deps.model)) return 1;
-    await fixImage(state, this.stoppable(deps), ad.id, told || await askProblem(deps, ad));
+    await fixImage(state, this.stoppable(deps), picture.id, told || await askProblem(deps, picture));
     return 0;
   }
 

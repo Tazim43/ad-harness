@@ -26,7 +26,7 @@ limits:
 
 - **Opening line:** a small scene, a real question buyers ask, or a plain surprising fact.
 - **Body:** 2 to 5 short lines, far shorter than the longest length allowed. Add a detail the picture cannot show: size, feel, use, care or delivery.
-- **Call to action:** one clear step that fits how the shop takes orders.
+- **Call to action:** one clear step that fits how the shop takes orders. A post that does not sell asks for a lighter step, such as an answer to a question.
 - **Hashtags:** 3 to 5 that describe the product, its use or the place. Instagram accepts at most 30, but many looks like spam.
 - One or two emojis at most, and only if they fit the shop.
 

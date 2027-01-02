@@ -20,6 +20,9 @@ export function dateInWords(date: string): string {
   return `${WEEKDAYS[day.getUTCDay()]}, ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]} ${day.getUTCFullYear()}`;
 }
 
+/** Such as "January". */
+export const monthOf = (date: string) => MONTHS[atMidnight(date).getUTCMonth()]!;
+
 /** Undefined if there is no such day. */
 function dateOf(year: number, month: number, day: number): string | undefined {
   const two = (n: number) => String(n).padStart(2, '0');

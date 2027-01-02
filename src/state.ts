@@ -9,6 +9,7 @@ import { loadPhoto } from './photo.js';
 import type { Finding, Research, Unread } from './research.js';
 import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
+import type { Post } from './steps/posts.js';
 import type { Numbers, Review } from './steps/review.js';
 import type { Strategy } from './steps/strategy.js';
 import type { ExpectedCost } from './structure.js';
@@ -24,7 +25,7 @@ const FactSchema = z.strictObject({
 });
 
 const StepSchema = z.enum(
-  ['intake', 'research', 'review', 'strategy', 'approval', 'ads', 'checks', 'done']);
+  ['intake', 'research', 'review', 'strategy', 'approval', 'ads', 'checks', 'posts', 'done']);
 export type Step = z.infer<typeof StepSchema>;
 
 /** The youngest and oldest age a saved or new audience may have. */
@@ -129,6 +130,13 @@ const CaptionSchema: z.ZodType<Caption> = z.strictObject({
   factsUsed: z.array(z.string()),
 });
 
+const PostSchema: z.ZodType<Post> = z.strictObject({
+  id: z.string(),
+  purpose: z.string(),
+  scene: z.string(),
+  caption: CaptionSchema,
+});
+
 const IssueSchema: z.ZodType<Issue> = z.strictObject({
   adId: z.string(),
   part: z.enum(['ad', 'caption', 'image']),
@@ -207,6 +215,8 @@ export const PlanStateSchema = z.strictObject({
   approvedAt: z.iso.datetime().optional(),
   ads: z.array(AdSchema).optional(),
   captions: z.array(CaptionSchema).optional(),
+  /** New posts for the calendar. Missing when it needs none, and in plans finished before there were any. */
+  posts: z.array(PostSchema).optional(),
   /** Problems that are still there after the rewrites. */
   issues: z.array(IssueSchema).optional(),
   /** plan.md is missing or older than this state, because it has not been written yet. */

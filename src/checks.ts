@@ -4,6 +4,7 @@ import { formatMoney, toAsciiDigits } from './money.js';
 import type { ClaimKind, Playbooks } from './playbooks.js';
 import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
+import type { Post } from './steps/posts.js';
 import type { Stage } from './structure.js';
 
 // Checks made by code. An issue goes to the writer, as `detail`, and into the plan, as `forOwner`.
@@ -365,4 +366,50 @@ export function checkSet(ads: Ad[], stages: Stage[]): Issue[] {
     }
   }
   return issues;
+}
+
+const wordSet = (text: string) => new Set(visible(text).toLowerCase().match(WORDS) ?? []);
+/** The rule of a scene that is nearly the same as an earlier one. */
+export const REPEATED_SCENE = 'repeated_scene';
+/** The share of all words of two texts that must be in both. Only a small change stays above it. */
+const NEARLY_ALL = 0.75;
+
+/** True when two texts have almost the same words, however they are ordered or punctuated. */
+function nearlySame(one: string, other: string): boolean {
+  if (plainAngle(one) === plainAngle(other)) return true;
+  const [a, b] = [wordSet(one), wordSet(other)];
+  const shared = [...a].filter((word) => b.has(word)).length;
+  const all = a.size + b.size - shared;
+  return all > 0 && shared / all >= NEARLY_ALL;
+}
+
+/** True when a part is nearly the same in a language that both captions have. */
+const sameIn = (part: 'opening' | 'body', one: Caption, other: Caption) =>
+  one.versions.some((version) => other.versions.some((old) =>
+    old.language === version.language && nearlySame(version[part], old[part])));
+
+/** Compares the new posts with each other and with the captions of the ads. The later post is the repeat. */
+export function checkPosts(posts: Post[], captions: Caption[]): Issue[] {
+  return posts.flatMap(({ id, purpose, scene, caption }, index) => {
+    const issues: Issue[] = [];
+    const add = (part: Issue['part'], rule: string, repeated: string) => issues.push({ adId: id, part, rule,
+      detail: `${repeated} Write something clearly different.`,
+      forOwner: `${repeated} Change it or leave this post out, so that people do not see the same thing twice.` });
+    const before = posts.slice(0, index).filter((one) => plainAngle(one.purpose) === plainAngle(purpose));
+    const sameScene = before.find((one) => nearlySame(one.scene, scene));
+    if (sameScene) {
+      add('image', REPEATED_SCENE,
+        `The scene is nearly the same as in ${sameScene.id}, which has the same purpose.`);
+    }
+    const sameOpening = before.find((one) => sameIn('opening', caption, one.caption));
+    if (sameOpening) {
+      add('caption', 'repeated_opening',
+        `The opening is nearly the same as in ${sameOpening.id}, which has the same purpose.`);
+    }
+    for (const part of ['opening', 'body'] as const) {
+      const copied = captions.find((one) => sameIn(part, caption, one));
+      if (copied) add('caption', 'copied_caption', `The ${part} is nearly the same as in the caption of the ad ${copied.adId}.`);
+    }
+    return issues;
+  });
 }

@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { Deps } from '../deps.js';
 import { getFact, type Fact } from '../facts.js';
-import { FIXED_IMAGE_TEXT } from '../image-prompt.js';
 import { asData, askModel } from '../models/ask.js';
 import type { ImageInput } from '../models/types.js';
 import { loadPhoto } from '../photo.js';
@@ -11,7 +10,7 @@ import type { PlanState } from '../state.js';
 import type { Stage, StageName } from '../structure.js';
 import {
   buyersBlock, nameLanguages, oneForEach, ownerLanguage, photoDetailsBlock, problemsBlock,
-  publicFactsBlock, STAGE_PURPOSE, text, writerSystem,
+  publicFactsBlock, sceneRules, STAGE_PURPOSE, text, writerSystem,
 } from './prompt-parts.js';
 
 export type Language = 'bangla' | 'english';
@@ -31,7 +30,7 @@ export interface Ad {
 }
 
 export interface Issue {
-  /** The ad, or the stage if the number of its ads is wrong. */
+  /** The ad or the new post, or the stage if the number of its ads is wrong. */
   adId: string;
   part: 'ad' | 'caption' | 'image';
   rule: string;
@@ -53,6 +52,8 @@ export function languagesOf(facts: Fact[]): Language[] {
 
 // The requests
 
+export const SCENE_FIELD = text.describe('In English: setting, light, layout, empty space for text, image shape');
+
 function adSchema(languages: Language[], callToActions: string[]) {
   return z.object({
     customerType: text.describe('The kind of customer and their situation, in a few words'),
@@ -61,7 +62,7 @@ function adSchema(languages: Language[], callToActions: string[]) {
       language: z.enum(languages), primaryText: text, headline: text,
     })),
     callToAction: z.enum(callToActions),
-    scene: text.describe('In English: setting, light, layout, empty space for text, image shape'),
+    scene: SCENE_FIELD,
     factsUsed: z.array(text).describe('Keys of the facts that the text relies on'),
   });
 }
@@ -95,10 +96,7 @@ function adRules(
 - "copy" holds exactly one version for each language: ${nameLanguages(languages)}. In each, the primary text has at most ${limits.primaryText} characters and the headline at most ${limits.headline}, counting spaces.
 - "callToAction" is the button: ${callToActions.map((button) => `"${button}"`).join(' or ')}. The text must lead to that step.
 - "customerType" and "angle" are notes for the owner. Write them in ${ownerLanguage(state)}.
-- "scene" is in English, for an image generator. It covers the setting, the light, the layout, where the empty space for text is, and the image shape. It fits this customer and this angle, and the camera angle of the attached photo.
-- The tool puts this in front of every scene, so do not repeat or contradict it: "${FIXED_IMAGE_TEXT}"
-- The scene asks for no added writing. Never ask for a picture without any writing, because the product's own label and text must stay.
-- The scene never adds a feature, part, accessory or packaging to the product, and never asks for fake reviews, star ratings or before-and-after pictures.`;
+${sceneRules('this customer and this angle')}`;
 }
 
 const DIFFERENT = 'The results can only show that if the ads are clearly different from each other.';

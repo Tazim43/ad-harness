@@ -1,10 +1,12 @@
-import { checkAd, checkCaption, checkSet } from './checks.js';
+import { newPostIds, planCalendar } from './calendar.js';
+import { checkAd, checkCaption, checkPosts, checkSet } from './checks.js';
 import type { Deps } from './deps.js';
 import { BadOutputError } from './models/types.js';
 import type { PlanState } from './state.js';
 import { languagesOf, rewriteAd, writeAds, type Ad, type Issue } from './steps/ads.js';
 import { rewriteCaption, writeCaptions, type Caption } from './steps/captions.js';
 import { findUnsupportedClaims } from './steps/claims.js';
+import { POSTS_AT_ONCE, rewritePost, writePosts, type Post } from './steps/posts.js';
 import type { Strategy } from './steps/strategy.js';
 import type { Stage } from './structure.js';
 
@@ -14,7 +16,7 @@ export const NOT_CHECKED = 'claims_not_checked';
 
 function approvedStrategy({ strategy, approvedAt }: PlanState): Strategy {
   if (!strategy || !approvedAt) {
-    throw new Error('The strategy has not been approved yet, so no ads can be written.');
+    throw new Error('The strategy has not been approved yet, so no ads or posts can be written.');
   }
   return strategy;
 }
@@ -83,26 +85,29 @@ async function unlessUnusable<T>(answer: Promise<T>): Promise<T | undefined> {
 
 /** The claim check, or an issue for each item if it gives no answer. */
 async function claimIssues(
-  deps: Deps, state: PlanState, ads: Ad[], captions: Caption[],
+  deps: Deps, state: PlanState, ads: Ad[], captions: Caption[], posts: Post[] = [],
 ): Promise<{ ran: boolean; found: Issue[] }> {
-  const found = await unlessUnusable(findUnsupportedClaims(deps, state, ads, captions));
+  const found = await unlessUnusable(findUnsupportedClaims(deps, state, ads, captions, posts));
   if (found) return { ran: true, found };
   const inAds = new Set(ads.map(({ id }) => id));
-  const ids = new Set([...inAds, ...captions.map(({ adId }) => adId)]);
+  const inPosts = new Set(posts.map(({ id }) => id));
+  const ids = new Set([...inAds, ...captions.map(({ adId }) => adId), ...inPosts]);
   return {
     ran: false,
     found: [...ids].map((adId) => ({
       adId, part: inAds.has(adId) ? 'ad' : 'caption', rule: NOT_CHECKED,
       detail: `The check for claims that no fact supports did not run on this ${
-        inAds.has(adId) ? 'ad, its image and its caption' : 'caption'}. Read every claim yourself before you publish.`,
+        inAds.has(adId) ? 'ad, its image and its caption' : inPosts.has(adId) ? 'post and its image' : 'caption'}. Read every claim yourself before you publish.`,
     })),
   };
 }
 
+const checkContext = ({ facts }: PlanState, deps: Deps) => ({
+  facts, playbooks: deps.playbooks, languages: languagesOf(facts), year: deps.now().getFullYear() });
+
 function codeIssues(state: PlanState, deps: Deps, { numbers, campaigns }: Strategy): Issue[] {
-  const { facts, ads = [], captions = [] } = state;
-  const context = { facts, playbooks: deps.playbooks, languages: languagesOf(facts),
-    year: deps.now().getFullYear() };
+  const { ads = [], captions = [] } = state;
+  const context = checkContext(state, deps);
   return [
     ...ads.flatMap((ad) => checkAd(ad, {
       ...context,
@@ -170,6 +175,69 @@ export async function checkAndFix(state: PlanState, deps: Deps): Promise<PlanSta
       current = await saveWork(deps, current, {
         captions: current.captions!.map((one) => (one === caption ? fixed : one)),
       });
+    }
+  }
+}
+
+// The new posts. They come after the ads, whose issues stay as they are.
+
+async function savePosts(deps: Deps, state: PlanState, posts: Post[]): Promise<PlanState> {
+  const next = { ...state, posts };
+  await deps.store.save(next);
+  return next;
+}
+
+/**
+ * Writes the new posts of the calendar that are still missing. A group without a usable answer stays
+ * missing, which the plan says, because posts must never hold back the ads.
+ */
+export async function producePosts(state: PlanState, deps: Deps): Promise<PlanState> {
+  approvedStrategy(state);
+  const wanted = newPostIds(planCalendar(state));
+  if (wanted.length === 0) return { ...state, posts: undefined };
+  const inOrder = (posts: Post[]) => wanted.flatMap((id) => posts.find((post) => post.id === id) ?? []);
+  let current: PlanState = { ...state, posts: inOrder(state.posts ?? []) };
+  const missing = wanted.filter((id) => !current.posts!.some((post) => post.id === id));
+  for (let start = 0; start < missing.length; start += POSTS_AT_ONCE) {
+    const written = await unlessUnusable(
+      writePosts(deps, current, missing.slice(start, start + POSTS_AT_ONCE)));
+    if (written) current = await savePosts(deps, current, inOrder([...current.posts!, ...written]));
+  }
+  return current;
+}
+
+/** Checks the new posts like the ads, and rewrites each that failed up to twice. */
+export async function checkAndFixPosts(state: PlanState, deps: Deps): Promise<PlanState> {
+  if (!state.posts?.length) return state;
+  let current = state;
+  let claims: Issue[] = [];
+  const checked = new Set<Post>();
+  const rewrites = new Map<string, number>();
+
+  for (;;) {
+    const posts = current.posts!;
+    const ids = new Set(posts.map(({ id }) => id));
+    const newPosts = posts.filter((post) => !checked.has(post));
+    const { ran, found } = await claimIssues(deps, current, [], [], newPosts);
+    claims = [...claims.filter(({ adId }) => !newPosts.some(({ id }) => id === adId)), ...found];
+    if (ran) for (const post of newPosts) checked.add(post);
+
+    const context = { ...checkContext(current, deps), callToActions: [] };
+    const issues = [...posts.flatMap(({ caption }) => checkCaption(caption, context)),
+      ...checkPosts(posts, current.captions ?? []), ...claims];
+    const problemsOf = (id: string) => issues.filter(({ adId, rule }) => adId === id && rule !== NOT_CHECKED);
+    const bad = posts.filter(({ id }) => problemsOf(id).length > 0 && (rewrites.get(id) ?? 0) < MOST_REWRITES);
+    if (bad.length === 0) {
+      const ofAds = (state.issues ?? []).filter(({ adId }) => !ids.has(adId));
+      return { ...current, issues: [...ofAds, ...issues] };
+    }
+    // Without a usable answer, the old post stays with its issues, and the try counts.
+    for (const post of bad) {
+      rewrites.set(post.id, (rewrites.get(post.id) ?? 0) + 1);
+      const fixed = await unlessUnusable(rewritePost(deps, current, post, problemsOf(post.id)));
+      if (fixed) {
+        current = await savePosts(deps, current, current.posts!.map((one) => (one === post ? fixed : one)));
+      }
     }
   }
 }

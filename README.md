@@ -88,7 +88,7 @@ You can answer in Bangla or English. To add your photo, drag the file into the w
 | `ad-expert fix-image <plan> <ad>` | Get a better image prompt when a generated picture came out wrong. |
 | `ad-expert help` | Show the commands. |
 
-`<plan>` is a name such as `2027-01-31-a1b2`, and `<ad>` is a name such as `test-1`. Both are written in your plan file. Type `ad-expert resume` alone to see your plans. You can say what is wrong with a picture right away, for example `ad-expert fix-image 2027-01-31-a1b2 test-1 "the strap is missing"`.
+`<plan>` is a name such as `2027-01-31-a1b2`, and `<ad>` is a name such as `test-1` for an ad or `post-1` for a new post. Both are written in your plan file. Type `ad-expert resume` alone to see your plans. You can say what is wrong with a picture right away, for example `ad-expert fix-image 2027-01-31-a1b2 test-1 "the strap is missing"`.
 
 Press Ctrl-C to stop at any time. Your answers are saved.
 
