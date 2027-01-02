@@ -6,7 +6,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { getFact } from '../src/facts.js';
 import { runFlow } from '../src/flow.js';
 import { FIXED_IMAGE_TEXT } from '../src/image-prompt.js';
-import { BadOutputError, ProviderError } from '../src/models/types.js';
+import { main } from '../src/cli.js';
+import { BadOutputError, PhotoRefusedError, ProviderError } from '../src/models/types.js';
 import { runResearch } from '../src/research.js';
 import type { PlanState } from '../src/state.js';
 import { changeFact } from '../src/steps/change-fact.js';
@@ -15,7 +16,7 @@ import { calculateNumbers, type Numbers } from '../src/steps/review.js';
 import { StoppedError, TerminalUi } from '../src/ui.js';
 import {
   ADS, adReply, APPROVE, BUYERS, CAPTIONS, CHANGE_FACT, CHANGE_STRATEGY, CLEAN, FACTS, factsWith, ID,
-  JPEG, planAt as newPlan, playbooks, replies, REVIEW, strategyReply,
+  JPEG, NOW, planAt as newPlan, playbooks, replies, REVIEW, strategyReply,
 } from './plan-fixtures.js';
 
 const folders: string[] = [];
@@ -61,7 +62,7 @@ test('runs from idea to plan.md', async () => {
   });
   const done = await runFlow(plan.state, deps);
   expect(done.step).toBe('done');
-  expect(done.approvedAt).toBe('2027-01-02T13:00:00.000Z');
+  expect(done.approvedAt).toBe(NOW.toISOString());
   expect(await plan.saved()).toEqual(JSON.parse(JSON.stringify(done)));
   expect(labels()).toEqual(['idea', 'photo', 'questions', 'buyers', 'review', 'strategy', 'ads', 'captions', 'claims']);
   const file = join(plan.store.dir(ID), 'plan.md');
@@ -273,6 +274,51 @@ describe('changing a fact', () => {
     expect(getFact(done.facts, 'deliveryCost')?.value).toBe(8000);
     expect(done.strategy!.numbers.expected).toMatchObject({ high: 30000, source: 'calculated' });
   });
+});
+
+describe('a photo that is refused after the questions', () => {
+  const refused = () => new PhotoRefusedError('NOT ACCEPTED');
+
+  test('is asked for again, and the plan goes on with its work', async () => {
+    const plan = await planAt({ ...oldWork(), step: 'ads', ads: undefined, captions: undefined, issues: undefined });
+    const small = join(plan.root, 'small.jpg');
+    await writeFile(small, JPEG);
+    const { deps, ui, model, labels } = plan.deps(['skip', small], { ...replies(), ads: [refused(), ADS] });
+    const done = await runFlow(plan.state, deps);
+    expect(done.step).toBe('done');
+    expect(ui.text).toContain('NOT ACCEPTED');
+    expect(getFact(done.facts, 'photo')?.text).toBe('photo.jpg');
+    expect(labels().slice(0, 3)).toEqual(['ads', 'ads', 'captions']);
+    expect(model.calls[1]!.images![0]!.mediaType).toBe('image/jpeg');
+  });
+
+  test('lets the owner stop, and nothing is lost', async () => {
+    const plan = await planAt({ ...oldWork(), step: 'ads', ads: undefined, captions: undefined, issues: undefined });
+    await expect(runFlow(plan.state, plan.deps([], { ads: [refused()] }).deps)).rejects.toThrow(StoppedError);
+    expect(await plan.saved()).toEqual(JSON.parse(JSON.stringify(plan.state)));
+  });
+
+  test('works for fix-image too', async () => {
+    const plan = await planAt({ ...oldWork(), step: 'done' });
+    const small = join(plan.root, 'small.jpg');
+    await writeFile(small, JPEG);
+    const { deps, ui } = plan.deps([small], { 'fix-image': [refused(), { scene: 'A quiet lake.' }], claims: [CLEAN] });
+    expect(await main(['fix-image', ID, 'single-1', 'dark'], deps)).toBe(0);
+    expect(ui.text).toContain('A quiet lake.');
+    const saved = await plan.saved();
+    expect([getFact(saved.facts, 'photo')?.text, saved.ads![0]!.scene]).toEqual(['photo.jpg', 'A quiet lake.']);
+  });
+});
+
+test('a new product says that the photo and the other answers stay', async () => {
+  const NOTE = 'If this is a different product, also change the photo and your other answers, or start a new plan.';
+  for (const [key, answers, says] of [['product', ['Canvas bag'], true], ['product', ['Leather bag'], false],
+    ['location', ['Riverton'], false]] as const) {
+    const plan = await planAt({ ...oldWork(), step: 'approval' });
+    const { deps, ui } = plan.deps([at(key), ...answers]);
+    await changeFact(plan.state, deps);
+    expect(ui.text.includes(NOTE)).toBe(says);
+  }
 });
 
 describe('changing who pays for delivery', () => {

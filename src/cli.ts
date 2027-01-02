@@ -7,6 +7,7 @@ import { missingPosts } from './calendar.js';
 import { dateInWords } from './dates.js';
 import { getFact } from './facts.js';
 import { runFlow } from './flow.js';
+import { withAcceptedPhoto } from './intake.js';
 import { BadOutputError, ProviderError, type ModelProvider } from './models/types.js';
 import { oneLine } from './output/text.js';
 import { PhotoError } from './photo.js';
@@ -174,9 +175,11 @@ class Session {
           `For example: ad-expert fix-image ${state.id} ${pictures[0]!.id}`].join('\n'));
       return 1;
     }
-    const deps = await this.deps();
-    if (await this.signInMissing(deps.model)) return 1;
-    await fixImage(state, this.stoppable(deps), picture.id, told || await askProblem(deps, picture));
+    const given = await this.deps();
+    if (await this.signInMissing(given.model)) return 1;
+    const deps = this.stoppable(given);
+    const problem = told || await askProblem(deps, picture);
+    await withAcceptedPhoto(state, deps, (current) => fixImage(current, deps, picture.id, problem));
     return 0;
   }
 

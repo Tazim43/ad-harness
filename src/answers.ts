@@ -2,6 +2,7 @@ import { dateInWords, readDate } from './dates.js';
 import { getFact, type CoreKey, type Fact, type Source } from './facts.js';
 import { findCurrencies, formatMoney, formatPercent, parseMoney, parsePercent, toAsciiDigits } from './money.js';
 import type { Channel, Goal } from './playbooks.js';
+import type { Language } from './steps/ads.js';
 
 /** `note` tells the owner how a typed answer was read. */
 export type AnswerResult = { ok: true; fact: Fact; note?: string } | { ok: false; reason: string };
@@ -27,6 +28,8 @@ const CHANNELS: Record<Channel, string> = {
 const GOALS: Record<Goal, string> = {
   orders: 'Get orders', messages: 'Get people to message or call', awareness: 'Make the shop known',
 };
+
+export const LANGUAGE_NAMES: Record<Language, string> = { bangla: 'Bangla', english: 'English' };
 
 export const FIELDS: Record<CoreKey, Field> = {
   product: {
@@ -121,7 +124,7 @@ export const FIELDS: Record<CoreKey, Field> = {
     label: 'Language of the ads', kind: 'choice',
     question: 'Which language should the ads use?',
     why: 'The ads should sound the way your customers speak.',
-    choices: { bangla: 'Bangla', english: 'English', both: 'Both' },
+    choices: { ...LANGUAGE_NAMES, both: 'Both' },
   },
   pastSpend: {
     label: 'Spent on past ads', kind: 'money',

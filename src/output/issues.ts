@@ -1,12 +1,10 @@
-import { NOT_BACKED, UNKNOWN_FACT } from '../checks.js';
+import { NOT_BACKED, NOT_CHECKED, UNKNOWN_FACT } from '../checks.js';
 import { CORE_KEYS } from '../facts.js';
 import type { Post } from '../steps/posts.js';
 import type { Ad, Issue } from '../steps/ads.js';
 import { inline } from './text.js';
 
 // Every issue is shown once: beside its ad or new post, at its campaign, or at the top.
-
-const NOT_CHECKED = 'claims_not_checked';
 
 // Only names that no one writes in ordinary text, so that a word such as "iPhone" stays.
 const FIELD_NAMES = ['factsUsed', 'primaryText', 'callToActions?', 'adId', 'customerType',

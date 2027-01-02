@@ -80,11 +80,12 @@ Do you approve this strategy?
 Here you can still change things:
 
 - **A question you skipped:** choose 3. The list shows what is not answered yet, and what the plan assumes instead.
+- **Another product:** choose 3, but then also change the photo and your other answers, or start a new plan. They stay as they were.
 - **The cost per order:** choose 4 if you expect another amount than the estimate. The figures are then worked out again, and you see the new strategy before anything is written. This choice is not there when the plan uses your own past results.
 
 When it has finished, it says `Your plan is ready:` and where the file is.
 
-You can answer in Bangla or English. To add your photo, drag the file into the window when it asks, or type where it is.
+You can answer in Bangla or English. To add your photo, drag the file into the window when it asks, or type where it is. If the AI provider does not accept the photo, for example because it is too large, the tool asks for another one.
 
 ## The research
 
@@ -165,7 +166,7 @@ Meta changes its rules and screen names. Check them in Meta's own help pages bef
 
 ## Privacy
 
-Your answers, including costs and budget, and your product photo are sent to the AI provider that writes the plan. The provider may keep them for up to 30 days. Check your provider's terms, and do not type anything you would not want to send, such as a customer's name or phone number.
+Your answers, including costs and budget, and your product photo are sent to the AI provider that writes the plan. The provider may keep them for up to 30 days. Check your provider's terms, and do not type anything you would not want to send, such as a customer's name or phone number. A photo from a phone can also hold the place where it was taken. The tool does not remove it.
 
 The tool also asks the provider to search the web. Those requests hold only the answers that your ads may show, such as the product, the price, the places you sell to and a delivery charge that the customer pays. They never hold your own costs, budget, past results or photo. If the AI's question itself names such a number, your answer to it is kept out as well. Words from them can end up in a search engine.
 

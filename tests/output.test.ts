@@ -339,6 +339,28 @@ describe('the goal', () => {
   });
 });
 
+describe.each([['plan', renderPlan], ['approval screen', renderStrategy]] as const)('what was chosen, in the %s', (_, render) => {
+  test('the goal is shown, and that it was assumed', () => {
+    expect(render(stateFor())).toMatch(/Goal:\**\s+Get orders \(you did not say, so I assumed this\)/);
+    const given = render(withGoal('messages'));
+    expect(given).toMatch(/Goal:\** /);
+    expect(given).not.toContain('I assumed this');
+    expect(given.match(/Goal:/g)).toHaveLength(1);
+  });
+
+  test('a website shop that wants messages is told to answer in Messenger', () => {
+    const note = 'You take orders on a website, but this goal sends people to Messenger. Make sure someone answers there.';
+    expect(render(withGoal('messages', 'website')).split(note)).toHaveLength(2);
+    for (const state of [withGoal('orders', 'website'), withGoal('awareness', 'website'), withGoal('messages', 'whatsapp')]) {
+      expect(render(state)).not.toContain(note);
+    }
+  });
+});
+
+test('the approval screen gives the objective and the conversion location a line each', () => {
+  expect(renderStrategy(stateFor())).toMatch(/^ +Objective: Sales\n +Conversion location: Messaging apps$/m);
+});
+
 describe('the button', () => {
   const wrong: Issue = { adId: 'test-1', part: 'ad', rule: 'call_to_action', detail: 'Wrong button.' };
 

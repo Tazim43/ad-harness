@@ -1,6 +1,6 @@
 import type { Deps } from './deps.js';
 import { pendingPosts } from './calendar.js';
-import { askCostCeiling, askPlanning, runIntake } from './intake.js';
+import { askCostCeiling, askPlanning, runIntake, withAcceptedPhoto } from './intake.js';
 import { BadOutputError } from './models/types.js';
 import { needsPlanFile, savePlan, showPlan } from './plan-file.js';
 import { checkAndFix, checkAndFixPosts, produceAds, producePosts } from './produce.js';
@@ -96,7 +96,7 @@ export async function runFlow(start: PlanState, given: Deps): Promise<PlanState>
     const { step } = state;
     // Also for a start date that has passed since the last session, and for plans from before the calendar.
     if (BEFORE_APPROVAL.includes(step)) state = await askPlanning(state, deps);
-    state = await STEPS[step](state, deps);
+    state = await withAcceptedPhoto(state, deps, (current) => STEPS[step](current, deps));
     await deps.store.save(state);
   }
   return showPlan(state, deps);

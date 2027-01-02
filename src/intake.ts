@@ -7,7 +7,7 @@ import type { Deps } from './deps.js';
 import {
   asksWithPrivateNumber, getFact, marginConflict, missingRequired, PLANNING_KEYS, publicFacts, setFact, type CoreKey, type Fact, type Source,
 } from './facts.js';
-import { BadOutputError } from './models/types.js';
+import { BadOutputError, PhotoRefusedError } from './models/types.js';
 import { loadPhoto, PhotoError } from './photo.js';
 import { researchAgain } from './research.js';
 import { localDate, PlanError, type PlanState } from './state.js';
@@ -52,6 +52,22 @@ export function askPlannedCost(state: PlanState, deps: Deps): Promise<Fact | und
 /** Asks for the most the user expects to pay for one order. The plan cannot go on without it. */
 export async function askCostCeiling(state: PlanState, deps: Deps): Promise<PlanState> {
   return { ...state, facts: setFact(state.facts, await new Intake(state, deps).costCeiling()) };
+}
+
+/** Does work that sends the photo. If the provider refuses the photo, the owner gives another one first. */
+export async function withAcceptedPhoto(
+  start: PlanState, deps: Deps, work: (state: PlanState) => Promise<PlanState>,
+): Promise<PlanState> {
+  for (let state = start; ;) {
+    try {
+      return await work(state);
+    } catch (error) {
+      if (!(error instanceof PhotoRefusedError)) throw error;
+      deps.ui.say(error.message);
+      // The work may have saved a part of its results.
+      state = await new Intake(await deps.store.load(state.id), deps).otherPhoto();
+    }
+  }
 }
 
 /** What the calendar still needs. A start date that has passed counts as missing. */
@@ -136,13 +152,23 @@ class Intake {
     return typeof answer === 'string' ? undefined : answer;
   }
 
-  async costCeiling(): Promise<Fact> {
-    const { question, why } = FIELDS.costCeiling;
-    this.deps.ui.say(why);
+  costCeiling(): Promise<Fact> {
+    this.deps.ui.say(FIELDS.costCeiling.why);
+    return this.needed('costCeiling');
+  }
+
+  /** Another photo of the same product, so its details and everything else stay. */
+  async otherPhoto(): Promise<PlanState> {
+    await this.update({ facts: setFact(this.state.facts, await this.needed('photo')) });
+    return this.state;
+  }
+
+  /** Asks until there is an answer, because the plan cannot go on without it. */
+  private async needed(key: CoreKey): Promise<Fact> {
     for (;;) {
-      const answer = await this.typedFact('costCeiling', question);
+      const answer = await this.typedFact(key, FIELDS[key].question);
       if (typeof answer !== 'string') return answer;
-      this.deps.ui.say(whyNeeded('costCeiling'));
+      this.deps.ui.say(whyNeeded(key));
     }
   }
 
@@ -379,7 +405,16 @@ class Intake {
       ui.say('Looking at your photo.');
       const name = getFact(this.state.facts, 'photo')!.text;
       const { image } = await loadPhoto(join(store.dir(this.state.id), name));
-      const { details } = await describePhoto(this.deps, image);
+      const found = await describePhoto(this.deps, image).catch((error: unknown) => {
+        if (!(error instanceof PhotoRefusedError)) throw error;
+        ui.say(error.message);
+      });
+      if (!found) {
+        // Saved, so that a resume asks for another photo and does not send this one again.
+        return this.update({ facts: this.state.facts.filter(({ key }) => key !== 'photo'),
+          askAgain: ['photo', ...(this.state.askAgain ?? [])] });
+      }
+      const { details } = found;
       const facts = details.reduce((list, detail) =>
         setFact(list, { key: nextExtraKey(list), label: PHOTO_LABEL, text: detail, source: 'photo' }),
       this.state.facts);

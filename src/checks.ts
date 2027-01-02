@@ -1,4 +1,4 @@
-import { FIELDS } from './answers.js';
+import { FIELDS, LANGUAGE_NAMES } from './answers.js';
 import { getFact, publicFacts, type CoreKey, type Fact } from './facts.js';
 import { formatMoney } from './money.js';
 import { numberKeys, numbersIn, readable, visible, type FoundNumber } from './numbers.js';
@@ -134,7 +134,6 @@ function claimProblems(
 
 // Language
 
-const NAMES: Record<Language, string> = { bangla: 'Bangla', english: 'English' };
 const LETTERS: Record<Language, RegExp> = {
   bangla: /\p{Script=Bengali}/u, english: /\p{Script=Latin}/u,
 };
@@ -154,11 +153,11 @@ function languageProblems(versions: Version[], { languages, facts }: CheckContex
   const problems: Problem[] = languages
     .filter((language) => !versions.some((version) => version.language === language))
     .map((language) => {
-      const detail = `The ${NAMES[language]} version is missing.`;
-      return { detail, forOwner: `${detail} Write it yourself before you publish in ${NAMES[language]}.` };
+      const detail = `The ${LANGUAGE_NAMES[language]} version is missing.`;
+      return { detail, forOwner: `${detail} Write it yourself before you publish in ${LANGUAGE_NAMES[language]}.` };
     });
   for (const { language, parts } of versions) {
-    const name = NAMES[language];
+    const name = LANGUAGE_NAMES[language];
     if (!languages.includes(language)) {
       const detail = `There is a ${name} version, but the ads are not in ${name}.`;
       problems.push({ detail, forOwner: `Do not use the ${name} version. You did not ask for ads in ${name}.` });
@@ -194,7 +193,7 @@ const lengthOf = (text: string) => [...graphemes.segment(text)].length;
 function lengthProblem(language: Language, part: string, text: string, limit: number): Problem[] {
   const length = lengthOf(text);
   if (length <= limit) return [];
-  const detail = `The ${part} of the ${NAMES[language]} version has ${length} characters. It may have at most ${limit}.`;
+  const detail = `The ${part} of the ${LANGUAGE_NAMES[language]} version has ${length} characters. It may have at most ${limit}.`;
   return [{ detail, forOwner: `${detail} Shorten it before you publish.` }];
 }
 
@@ -286,6 +285,8 @@ export function checkSet(ads: Ad[], stages: Stage[]): Issue[] {
 }
 
 const wordSet = (text: string) => new Set(visible(text).toLowerCase().match(WORDS) ?? []);
+/** The claim check gave no answer. A rewrite cannot fix that. */
+export const NOT_CHECKED = 'claims_not_checked';
 /** The rule of a scene that is nearly the same as an earlier one. */
 export const REPEATED_SCENE = 'repeated_scene';
 /** The share of all words of two texts that must be in both. Only a small change stays above it. */

@@ -2,7 +2,7 @@ import { answerText, sourceMark } from '../answers.js';
 import { JUDGE_TEST, stageDates } from '../calendar.js';
 import { dateInWords } from '../dates.js';
 import { getFact } from '../facts.js';
-import { rulesIntro } from '../goal-texts.js';
+import { goalNotes, goalText, rulesIntro } from '../goal-texts.js';
 import type { PlanState } from '../state.js';
 import type { Issue } from '../steps/ads.js';
 import type { Numbers } from '../steps/review.js';
@@ -32,7 +32,8 @@ function campaignLines(state: PlanState, { numbers, campaigns, winnerRule }: Str
       `${index + 1}. ${CAMPAIGN_NAMES[name]}`,
       ...indented([
         ...(stage ? [`Budget: ${budgetLine(state, stage)}`, `Ads: ${adCountLine(stage.newAds, stage)}`] : []),
-        `Objective: ${oneLine(choice.objective)}, in ${oneLine(choice.conversionLocation)}`,
+        `Objective: ${oneLine(choice.objective)}`,
+        `Conversion location: ${oneLine(choice.conversionLocation)}`,
         ...(name === 'warm' ? [`Who sees it: ${WARM_AUDIENCE}`] : []),
         `Audience: ${oneLine(audience.description)}, ages ${audience.ageMin} to ${audience.ageMax}`,
         ...(place ? [`Place: ${oneLine(place)}`] : []),
@@ -69,6 +70,8 @@ function strategySections(state: PlanState, strategy: Strategy): string[] {
       ...numberLines(state, numbers), BREAK_EVEN_MEANING,
       ...(state.research ? adCostLines(state.research) : [])])),
     ...section('CAMPAIGNS', [
+      `Goal: ${goalText(state.facts)}`,
+      ...goalNotes(state.facts),
       ...(structureWhy ? [oneLine(structureWhy)] : []),
       ...campaignLines(state, strategy),
       ...(campaigns.some((one) => interestsOf(one).length > 0) ? [INTERESTS_NOTE] : []),

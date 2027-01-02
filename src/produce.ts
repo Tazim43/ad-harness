@@ -1,5 +1,5 @@
 import { newPostIds, pendingPosts, planCalendar } from './calendar.js';
-import { checkAd, checkCaption, checkPosts, checkSet } from './checks.js';
+import { checkAd, checkCaption, checkPosts, checkSet, NOT_CHECKED } from './checks.js';
 import type { Deps } from './deps.js';
 import { BadOutputError } from './models/types.js';
 import type { PlanState } from './state.js';
@@ -11,8 +11,6 @@ import type { Strategy } from './steps/strategy.js';
 import type { Stage } from './structure.js';
 
 const MOST_REWRITES = 2;
-/** The claim check gave no answer. A rewrite cannot fix that. */
-export const NOT_CHECKED = 'claims_not_checked';
 
 function approvedStrategy({ strategy, approvedAt }: PlanState): Strategy {
   if (!strategy || !approvedAt) {

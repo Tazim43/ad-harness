@@ -1,6 +1,6 @@
 import { pendingPosts } from '../calendar.js';
 import { getFact } from '../facts.js';
-import { rulesIntro } from '../goal-texts.js';
+import { goalNotes, goalText, rulesIntro } from '../goal-texts.js';
 import type { PlanState } from '../state.js';
 import type { Review } from '../steps/review.js';
 import { INTERESTS_NOTE, interestsOf, WARM_AUDIENCE, type Strategy } from '../steps/strategy.js';
@@ -20,12 +20,13 @@ const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n');
 const listed = (heading: string, items: string[]) =>
   (items.length === 0 ? [] : [heading, list(items)]);
 
-function header({ facts, id, ads = [], posts = [] }: PlanState): string[] {
+function header({ facts, id, strategy, ads = [], posts = [] }: PlanState): string[] {
   const first = ads[0]?.id;
   const product = getFact(facts, 'product')?.text;
   return [
     `# ${product ? inline(product) : 'Ad plan'}`,
     `Date: ${id.slice(0, 10)}. Plan: ${id}.`,
+    ...(strategy ? [`**Goal:** ${goalText(facts)}`, ...goalNotes(facts)] : []),
     ...(first ? ['If a generated picture is wrong, get a better image prompt with this command, '
       + `ending in the name of that ad${posts.length > 0 ? ' or new post' : ''}: \`ad-expert fix-image ${id} ${inline(first)}\``] : []),
   ];

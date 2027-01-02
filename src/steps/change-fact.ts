@@ -113,6 +113,9 @@ export async function changeFact(state: PlanState, deps: Deps): Promise<PlanStat
   sayWhatIsLost(state, deps.ui);
   const next = withNewAnswer(state, fact);
   sayIfCostIsNew(state, next, deps.ui);
+  if (fact.key === 'product') {
+    deps.ui.say('If this is a different product, also change the photo and your other answers, or start a new plan.');
+  }
   return { ...next, ...researchAgain(state, fact.key, deps.ui) };
 }
 

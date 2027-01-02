@@ -1,10 +1,9 @@
+import { LANGUAGE_NAMES } from '../answers.js';
 import { buildImagePrompt } from '../image-prompt.js';
-import type { Ad, Issue, Language } from '../steps/ads.js';
+import type { Ad, Issue } from '../steps/ads.js';
 import type { Caption } from '../steps/captions.js';
 import { issueBlock } from './issues.js';
 import { fenced, inline, oneLine } from './text.js';
-
-const LANGUAGE_NAMES: Record<Language, string> = { bangla: 'Bangla', english: 'English' };
 
 const copyBlock = (label: string, text: string) => [`**${label}**`, fenced(text)];
 

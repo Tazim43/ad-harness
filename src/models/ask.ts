@@ -32,7 +32,8 @@ export async function askModel<T>(
     prompt = `${req.prompt}\n\nYour last answer could not be used:\n${problem}\nAnswer again and fix this.`;
   }
   throw new BadOutputError(
-    `The AI did not give a usable answer for "${req.label}" after ${attempts} tries. Please try again.`,
+    `The AI did not give a usable answer after ${attempts} tries. It may have refused the request, or the answer `
+      + 'was too long. Try again. If it happens again, change your product description or your last answer.',
     { cause: problem },
   );
 }

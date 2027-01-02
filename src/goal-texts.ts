@@ -1,3 +1,4 @@
+import { FIELDS } from './answers.js';
 import { getFact, type Fact } from './facts.js';
 import type { Goal } from './playbooks.js';
 import { raisedDailyBudget, type EvenShare, type StageRules } from './rules.js';
@@ -10,6 +11,15 @@ const ESTIMATE = ' (estimate)';
 
 /** A plan without an answer aims for orders. */
 export const goalOf = (facts: Fact[]) => (getFact(facts, 'goal')?.text ?? 'orders') as Goal;
+
+/** The goal as the owner chose it, or that the plan assumes one. */
+export const goalText = (facts: Fact[]) => FIELDS.goal.choices![goalOf(facts)]!
+  + (getFact(facts, 'goal') ? '' : ' (you did not say, so I assumed this)');
+
+/** What the choices of the goal and the channel mean together, where the owner may not expect it. */
+export const goalNotes = (facts: Fact[]): string[] =>
+  (goalOf(facts) === 'messages' && getFact(facts, 'channel')?.text === 'website'
+    ? ['You take orders on a website, but this goal sends people to Messenger. Make sure someone answers there.'] : []);
 
 /** What the ads bring first when the goal is messages. With the phone channel, these are calls. */
 const contactOf = (facts: Fact[]) => (getFact(facts, 'channel')?.text === 'phone'

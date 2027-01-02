@@ -11,6 +11,8 @@ import { filePlanStore, type PlanState } from '../src/state.js';
 import { ScriptedUi, StoppedError } from '../src/ui.js';
 
 export const ID = '2027-01-02-abcd';
+/** In the time zone of this computer, so that its date is 2 January everywhere. */
+export const NOW = new Date(2027, 0, 2, 13);
 export const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
 export const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]);
 export const playbooks = await loadPlaybooks('playbooks');
@@ -96,7 +98,7 @@ export async function planAt(more: Partial<PlanState> = {}) {
   ) => {
     const model = new FakeModel(given, found);
     const ui = new OwnerUi(answers);
-    const all: Deps = { model, ui, playbooks, store, now: () => new Date('2027-01-02T13:00:00Z') };
+    const all: Deps = { model, ui, playbooks, store, now: () => NOW };
     return { model, ui, deps: all, labels: () => model.calls.map(({ label }) => label) };
   };
   return { root, plans, store, state, deps, saved: () => store.load(ID) };

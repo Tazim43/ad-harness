@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { commandIn } from '../answers.js';
 import { pendingPosts } from '../calendar.js';
-import { checkPosts, REPEATED_SCENE } from '../checks.js';
+import { checkPosts, NOT_CHECKED, REPEATED_SCENE } from '../checks.js';
 import type { Deps } from '../deps.js';
 import { buildImagePrompt, FIXED_IMAGE_TEXT } from '../image-prompt.js';
 import { asData, askModel, DATA_RULE } from '../models/ask.js';
@@ -9,7 +9,6 @@ import { BadOutputError } from '../models/types.js';
 import { ownerText } from '../output/issues.js';
 import { oneLine } from '../output/text.js';
 import { savePlan } from '../plan-file.js';
-import { NOT_CHECKED } from '../produce.js';
 import { withProgress } from '../progress.js';
 import type { PlanState } from '../state.js';
 import { photoDetails, photoOf, type Issue } from './ads.js';

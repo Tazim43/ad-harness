@@ -85,6 +85,8 @@ Facts to collect: product, photo, price, margin, delivery cost, return rate, bud
 Every fact is stored with its source: **you**, **calculated**, **estimate**, **suggested** (by the tool, and left as it is by the user), **photo** or **web**.
 
 - Ads and captions may make product or offer claims only from **you** facts.
+- A goal that nobody gave is taken as orders. The approval screen and the plan say that it was assumed.
+- If the provider refuses the photo, the tool asks for another one and keeps everything else.
 - Details seen in the photo, such as colour, guide image prompts. They appear in ad text only after the user confirms them.
 - Web facts can shape strategy. They never become claims about the product.
 - The delivery amount is the shop's private cost, or the public charge when the customer pays. It is read only once the payer is known, and asked again when the payer changes.
@@ -218,9 +220,9 @@ The user enters spend, clicks, messages and orders, for the campaign or per ad. 
 - `checks`: code checks and the model claim check.
 - `models`: the provider interface and its adapters.
 - `playbooks`: loads and validates Markdown files.
-- `output`: terminal display and Markdown plan.
+- `output`: terminal display and Markdown plan. Control characters and text-direction overrides never reach the terminal.
 
-Plans are saved in `plans/<date>-<4 letters or digits>/` with `state.json`, `plan.md` and a copy of the photo.
+Plans are saved in `plans/<date>-<4 letters or digits>/` with `state.json`, `plan.md` and a copy of the photo. Where the system supports it, only the owner's account can open them.
 
 ### Model provider
 

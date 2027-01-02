@@ -8,7 +8,7 @@ import { commandIn, readAnswer, readPicks } from '../src/answers.js';
 import type { Deps } from '../src/deps.js';
 import { getFact, missingRequired, publicFacts, type Fact } from '../src/facts.js';
 import { runIntake } from '../src/intake.js';
-import { BadOutputError, ProviderError } from '../src/models/types.js';
+import { BadOutputError, PhotoRefusedError, ProviderError } from '../src/models/types.js';
 import { FakeModel } from '../src/models/fake.js';
 import { loadPlaybooks, type Playbooks } from '../src/playbooks.js';
 import { filePlanStore, type PlanState, type PlanStore } from '../src/state.js';
@@ -45,6 +45,11 @@ const turn = (...questions: ReturnType<typeof q>[]) => ({ questions, done: false
 const DONE = { questions: [], done: true };
 const found = (key: string, text: string, quote: string, canAppearInAds = false) =>
   ({ key, text, quote, canAppearInAds });
+
+/** The owner presses Ctrl-C when the script has no answer left. */
+class StoppingUi extends ScriptedUi {
+  override ask(question: string) { return super.ask(question).catch(() => { throw new StoppedError(); }); }
+}
 
 /** Runs an intake. By default, the idea and the photo are already dealt with. */
 async function intake(
@@ -371,6 +376,30 @@ describe('the photo', () => {
       .toBe(png.toString('base64'));
     expect(state.facts.filter((f) => f.key.startsWith('extra:')).map((f) => [f.text, f.source]))
       .toEqual([['Brass clasp', 'you']]);
+    expect(state.photoChecked).toBe(true);
+  });
+
+  test('a refused photo is asked for again, and nothing else is lost', async () => {
+    await writeFile(join(dir, 'small.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]));
+    const refused = () => new PhotoRefusedError('NOT ACCEPTED');
+    // Refused twice, and the owner tries to leave it out in between.
+    const { state, ui, model, get } = await finished(
+      [join(dir, 'bag.png'), join(dir, 'bag.png'), 'skip', join(dir, 'small.jpg'), 'all'],
+      { photo: [refused(), refused(), { details: ['Brown'] }], questions: [turn(q('photo')), DONE] }, noPhoto);
+    expect(ui.said.filter((line) => line.includes('NOT ACCEPTED'))).toHaveLength(2);
+    expect(get('photo')?.text).toBe('photo.jpg');
+    expect(model.calls.filter(({ label }) => label === 'photo')).toHaveLength(3);
+    for (const one of without('photo')) expect(state.facts).toContainEqual(one);
+  });
+
+  test('a stop after a refused photo asks for it again on resume, without another request', async () => {
+    const { run, id } = await intake(new StoppingUi([join(dir, 'bag.png')]),
+      { photo: [new PhotoRefusedError('NOT ACCEPTED')], questions: [turn(q('photo'))] }, noPhoto);
+    await expect(run).rejects.toThrow(StoppedError);
+    const ui = new ScriptedUi([join(dir, 'bag.png'), 'all']);
+    const model = new FakeModel({ photo: [{ details: ['Brown'] }], questions: [DONE] });
+    const state = await runIntake(await store.load(id), { model, ui, playbooks, store, now: () => new Date() });
+    expect(ui.asked[0]).toMatch(/photo/i);
     expect(state.photoChecked).toBe(true);
   });
 
@@ -727,6 +756,20 @@ describe('TerminalUi', () => {
     const output = Object.assign(new PassThrough(), { isTTY });
     return { input, output, ui: new TerminalUi(input, output) };
   }
+
+  test('prints no control characters, and keeps what Bangla needs', async () => {
+    const { input, output, ui } = terminal(false);
+    input.end('ok\n1\n');
+    const evil = 'a\x1b[2Jb\u202Ec\u2066d\u2069e\x07f\x9bg\rh\ti\nj';
+    const joined = 'র\u200D্যাব ক\u09CD\u200Cষ';
+    ui.say(`${evil} ${joined}`);
+    await ui.ask(evil);
+    await ui.choose('Which?', [evil]);
+    const shown = String(output.read());
+    expect(shown).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/);
+    expect(shown.split('a[2Jbcdefgh\ti\nj')).toHaveLength(4);
+    expect(shown).toContain(joined);
+  });
 
   test('keeps every piped line for the next questions, then stops at the end', async () => {
     const { input, ui } = terminal(false);
