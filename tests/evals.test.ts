@@ -230,7 +230,8 @@ describe('choosing and counting', () => {
     // One campaign with 3 ads: 6 first requests, 6 ad and 6 caption rewrites,
     // 6 new captions and 12 more claim checks, each tried up to 3 times. The research adds one
     // question and 5 readings, also tried up to 3 times, and 5 searches that are never repeated.
-    expect(mostCalls(stages)).toBe((4 + 2 + 1 + 6 + 6 + 6 + 12 + 1 + 5) * 3 + 5);
+    // The buyers and the strategy may each be asked once more without the web findings.
+    expect(mostCalls(stages)).toBe((4 + 2 + 1 + 6 + 6 + 6 + 12 + 1 + 5) * 3 + 5 + 2);
   });
 });
 

@@ -74,6 +74,7 @@ function stop(error: Error): never {
 export const APPROVE = 0;
 export const CHANGE_STRATEGY = 1;
 export const CHANGE_FACT = 2;
+export const CHANGE_COST = 3;
 
 /** A plan in a folder of its own, at the step given. */
 export async function planAt(more: Partial<PlanState> = {}) {

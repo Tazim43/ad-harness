@@ -8,7 +8,7 @@ import { localDate, type PlanState } from './state.js';
 import { extractFindings } from './steps/extract-findings.js';
 import { chooseProductQuestion, searchTopic } from './steps/search-topic.js';
 import { MAX_SEARCHES, SEARCH_SHARE, TOPICS, type Topic } from './topics.js';
-import { StoppedError } from './ui.js';
+import { StoppedError, type Ui } from './ui.js';
 
 export { MAX_SEARCHES, SEARCH_SHARE, TOPICS, type Topic } from './topics.js';
 
@@ -68,6 +68,32 @@ function stopIfRefused(result: Result<unknown>): void {
 function explain(error: unknown): string {
   if (error instanceof ProviderError) return oneLine(error.message);
   return error instanceof BadOutputError ? 'The AI gave no usable answer.' : 'Something went wrong.';
+}
+
+/** The answers that every search is about. */
+const SEARCHED_FOR: Record<string, string> = { product: 'product', location: 'places you sell to' };
+
+/**
+ * What changes in the plan when the answer with this key does: the old findings no longer fit a new
+ * product or place, so they go, and only the searches that are left can look again.
+ */
+export function researchAgain({ research }: PlanState, key: string, ui: Ui): Partial<PlanState> {
+  const changed = SEARCHED_FOR[key];
+  // A plan from before there was research goes on without it.
+  if (!research || !changed) return {};
+  const { findings, doneTopics } = research;
+  const drop = findings.length > 0
+    ? `What I found on the web was for your old answer about the ${changed}, so I have dropped it. ` : '';
+  const left = Math.max(0, MAX_SEARCHES - research.searchesUsed);
+  // Nothing to say when another changed answer has just led here.
+  if (drop || doneTopics.length > 0) {
+    ui.say(drop + (left === 0 ? `All ${MAX_SEARCHES} searches of this plan are used, so nothing new was looked up.`
+      : `I will look again on the web with the ${left === 1 ? '1 search that is' : `${left} searches that are`} left.`));
+  }
+  return {
+    research: { searchesUsed: research.searchesUsed, doneTopics: [], failedTopics: [], findings: [], problems: [] },
+    step: 'research',
+  };
 }
 
 /** Searches the topics that are still open, and saves after every part. */

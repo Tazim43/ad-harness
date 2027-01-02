@@ -46,13 +46,14 @@ const usualCalls = (stages: Stage[]) => 4 + RESEARCH_CALLS + TOPICS.length + 2 *
  * The most calls one sample can make: the first questions, the research, buyers, review and strategy; ads and
  * captions for each campaign; then each ad and caption rewritten twice, with a new caption and a new
  * claim check each time; and every one of these tried three times. A search is never tried again.
+ * The buyers and the strategy may each be asked once more without the web findings.
  */
 export function mostCalls(stages: Stage[]): number {
   const ads = stages.reduce((sum, stage) => sum + stage.newAds, 0);
   const rewrites = 4 * ads;
   const newCaptions = 2 * ads;
   const claimChecks = rewrites + 1;
-  return (4 + RESEARCH_CALLS + 2 * stages.length + rewrites + newCaptions + claimChecks) * TRIES + TOPICS.length;
+  return (4 + RESEARCH_CALLS + 2 * stages.length + rewrites + newCaptions + claimChecks) * TRIES + 2 + TOPICS.length;
 }
 
 /** Counts the calls, searches included, and refuses to make more than the owner has agreed to. */

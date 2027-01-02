@@ -8,7 +8,9 @@ import type { PlaybookName, Playbooks } from '../playbooks.js';
 import { measuringRules, type StageRules } from '../rules.js';
 import type { PlanState } from '../state.js';
 import { expectedCost, planStructure, type ExpectedCost, type Stage, type Warning } from '../structure.js';
-import { ownerLanguage, photoDetailsBlock, publicFactsBlock, text } from './prompt-parts.js';
+import {
+  askWithoutWebNumbers, findingsBlock, ownerLanguage, PEOPLE_ONLY, photoDetailsBlock, publicFactsBlock, text, webRule,
+} from './prompt-parts.js';
 
 /** Every figure of the plan. All of it comes from code. */
 export interface Numbers {
@@ -64,6 +66,13 @@ export const guessedBreakEven = (facts: Fact[]) =>
 export const aboutOrders = (orders: number) => (orders === 0 ? 'less than one order'
   : orders === 1 ? 'about 1 order' : `about ${orders} orders`);
 
+/** What one order costs in ads, as the start of a sentence that says where the figure is from. */
+export function costSentence({ basis, high }: ExpectedCost, money: (minor: number) => string): string {
+  if (basis === 'past') return `Your past ads cost ${money(high)} for each order`;
+  return `One order could cost up to ${money(high)} in ads (an estimate${
+    basis === 'ceiling' ? ': the cost per order you chose' : ''})`;
+}
+
 /** The warnings that follow from the numbers, worded here so that every figure is right. */
 function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): string[] {
   const money = (minor: number) => formatMoney(minor, currencyOf(facts));
@@ -71,14 +80,9 @@ function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): 
   const offer = offerNumbers(facts);
   const guess = guessedBreakEven(facts) ? ' (an estimate)' : '';
   const ranged = expected.low < expected.high;
-  // Without a range in the settings, an estimate is the most the owner expects to pay.
-  const ceiling = expected.source === 'estimate'
-    && playbooks.structure.costPerOrderPercentOfPrice === null;
-  const cost = expected.source === 'calculated'
-    ? `Your past ads cost ${money(expected.high)} for each order`
-    : ceiling
-      ? `One order could cost up to ${money(expected.high)} in ads (an estimate: the most you said you expect to pay)`
-      : ranged
+  const ceiling = expected.basis === 'ceiling';
+  const cost = expected.basis !== 'range' ? costSentence(expected, money)
+    : ranged
       ? `One order could cost up to ${money(expected.high)} in ads (estimates run from `
         + `${money(expected.low)} to ${money(expected.high)}, and the plan uses the high end)`
       : `One order is estimated to cost ${money(expected.high)} in ads`;
@@ -99,7 +103,7 @@ function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): 
   } else if (losing) {
     // With break-even inside the range, some of the estimates still leave a profit.
     const chance = ceiling || most > expected.low ? 'could' : 'are likely to';
-    const where = ceiling ? 'At the most you expect to pay, these'
+    const where = ceiling ? 'At the cost per order you chose, these'
       : ranged ? 'At the high end of the estimate, these' : 'These';
     const outcome = expected.high === most
       ? `${where} ads would only just break even` : `These ads ${chance} lose money`;
@@ -139,7 +143,8 @@ function figures(facts: Fact[], numbers: Numbers): string {
   const money = (minor: number) => formatMoney(minor, currencyOf(facts));
   const offer = offerNumbers(facts);
   const { expected } = numbers;
-  const guess = expected.source === 'estimate' ? ' (an estimate)' : ' (from past results)';
+  const guess = { past: ' (from past results)', range: ' (an estimate)',
+    ceiling: ' (an estimate: the cost per order the owner chose)' }[expected.basis];
   const lines = [
     `Price: ${money(offer.price)}`,
     `Total ad budget: ${money(getFact(facts, 'budget')!.value!)}`,
@@ -186,7 +191,7 @@ Rules:
 - Never work out, change or invent a number. Use one only as it is given to you.
 - Never promise sales, orders or any other result. Say what to test or check.
 - Claim nothing about the product or the offer that the facts do not say.
-- Write every text in ${ownerLanguage(state)}. Keep names and labels as given. Use plain words.
+- Write every text in ${ownerLanguage(state)}. Keep names and labels as given. Use plain words.${webRule(state)}
 
 ${names.map((name) => `# Playbook: ${name}\n${playbooks.text[name]}`).join('\n\n')}`;
 }
@@ -208,18 +213,19 @@ const concernsSchema = z.object({
 
 /** Who buys and what stops them. The ads build on this, so the request holds no private fact. */
 export function findBuyers(
-  { model, playbooks }: Deps, state: PlanState,
+  { model, playbooks }: Deps, start: PlanState,
 ): Promise<Pick<Review, 'buyers' | 'objections'>> {
-  return askModel(model, {
+  return askWithoutWebNumbers(model, start, (state) => ({
     label: 'buyers',
     system: plannerSystem('Say who is likely to buy this product, and what may stop them.',
-      state, ['angles', 'meta-policy'], playbooks),
+      state, ['angles', 'meta-policy'], playbooks) + (webRule(state) && `\n\n${PEOPLE_ONLY}`),
     prompt: `${publicFactsBlock(state.facts)}${photoDetailsBlock(state.facts,
-      'They may help you picture the product. Do not rely on them:')}
+      'They may help you picture the product. Do not rely on them:')}${findingsBlock(state)}
 
 Give the likely buyers and what may stop them from ordering.`,
     schema: buyersSchema,
-  });
+  }), ({ buyers, objections }) => [...buyers.flatMap(({ who, why }) => [who, why]),
+    ...objections.flatMap(({ objection, answer }) => [objection, answer])]);
 }
 
 /** Who buys, what stops them, and what is weak. Warnings about the numbers come from code. */
@@ -234,7 +240,8 @@ export async function writeReview(deps: Deps, state: PlanState, numbers: Numbers
 About the data in this request:
 - A figure marked as an estimate is called an estimate whenever you mention it.
 - A fact marked "neverInAds" is private. Only the owner reads your answer, so you may mention it, but never suggest putting it in an ad.
-- A fact marked "unconfirmed" was seen in the photo and not checked by the owner. Do not rely on it.`,
+- A fact marked "unconfirmed" was seen in the photo and not checked by the owner. Do not rely on it.${webRule(state) && `
+- When a concern rests on a web page, say that it comes from the web and may not fit this shop. A cost or price from the web never replaces a figure worked out by the tool.`}`,
     prompt: `${asData('first message', state.idea)}
 
 ${factsBlock(state.facts)}
@@ -243,7 +250,7 @@ Figures worked out by the tool:
 ${figures(state.facts, numbers)}
 
 The owner already sees these warnings about the numbers. Do not repeat them:
-${fromNumbers.map((warning) => `- ${warning}`).join('\n') || '- none'}
+${fromNumbers.map((warning) => `- ${warning}`).join('\n') || '- none'}${findingsBlock(state)}
 
 Give any weak points of the offer.`,
     schema: concernsSchema,

@@ -86,6 +86,21 @@ function currencySigns(): Set<string> {
   return signs;
 }
 
+let names: Set<string> | undefined;
+
+/** True for the sign, the name or the code of any currency. */
+export function isMoneyWord(word: string): boolean {
+  if (/\p{Sc}/u.test(word)) return true;
+  const plain = plainWord(word);
+  const codes = Intl.supportedValuesOf('currency');
+  // In small letters, codes such as ALL and TRY are ordinary words.
+  if (codes.includes(word)) return true;
+  names ??= new Set(codes.flatMap((code) => [...wordsFor(code)].filter((one) => one !== code.toLowerCase())));
+  // Bangla adds endings, as in টাকার.
+  return names.has(plain) || (/\p{Script=Bengali}/u.test(plain)
+    && [...names].some((name) => /\p{Script=Bengali}{3}/u.test(name) && plain.startsWith(name)));
+}
+
 /** "12.5" with 2 places is 1250. Returns undefined if it does not fit exactly. */
 function toUnits(number: string, places: number): number | undefined {
   const [whole = '', fraction = ''] = number.replaceAll(',', '').split('.');

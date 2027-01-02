@@ -162,7 +162,8 @@ export function readAnswer(
   const refuse = (reason: string): AnswerResult => ({ ok: false, reason });
   const accept = (text: string, value?: number): AnswerResult => ({
     ok: true,
-    fact: { key, label: field.label, text, source, ...(value !== undefined && { value }) },
+    // What the owner expects to pay is never more than an estimate.
+    fact: { key, label: field.label, text, source: key === 'costCeiling' ? 'estimate' : source, ...(value !== undefined && { value }) },
   });
   const text = typed.trim();
   switch (field.kind) {

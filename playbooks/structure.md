@@ -13,7 +13,8 @@ split2: [40, 60]
 split3: [30, 50, 20]
 # How many days each stage runs.
 days: { single: 7, test: 5, scale: 10, warm: 7 }
-# Used only when there are no past results. Write null to be asked for a number instead.
+# Used only when there are no past results and you have not chosen a cost per order yourself.
+# Write null to be asked for a number instead.
 costPerOrderPercentOfPrice: { low: 10, high: 30 }   # a starting guess, not market data
 assumedReturnRatePercent: 15                        # a starting guess
 ---

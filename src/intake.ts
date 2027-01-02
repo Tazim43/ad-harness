@@ -6,6 +6,7 @@ import type { Deps } from './deps.js';
 import { getFact, marginConflict, missingRequired, setFact, type CoreKey, type Fact, type Source } from './facts.js';
 import { BadOutputError } from './models/types.js';
 import { loadPhoto, PhotoError } from './photo.js';
+import { researchAgain } from './research.js';
 import { PlanError, type PlanState } from './state.js';
 import { chooseOne } from './steps/choose-one.js';
 import { readIdea, type IdeaFact } from './steps/idea.js';
@@ -36,6 +37,11 @@ export function runIntake(state: PlanState, deps: Deps): Promise<PlanState> {
 /** Asks for a new or a first answer, without saving it. Undefined if the user leaves it as it is. */
 export function askNewAnswer(state: PlanState, deps: Deps, key: string): Promise<Fact | undefined> {
   return new Intake(state, deps).newAnswer(key);
+}
+
+/** Asks which cost per order the plan should use. Undefined if the user goes back. */
+export function askPlannedCost(state: PlanState, deps: Deps): Promise<Fact | undefined> {
+  return new Intake(state, deps).plannedCost();
 }
 
 /** Asks for the most the user expects to pay for one order. The plan cannot go on without it. */
@@ -105,6 +111,12 @@ class Intake {
     return typeof answer === 'string' ? undefined : answer;
   }
 
+  async plannedCost(): Promise<Fact | undefined> {
+    this.deps.ui.say('Type "skip" to go back without a change.');
+    const answer = await this.typedFact('costCeiling', 'What cost per order should the plan use?');
+    return typeof answer === 'string' ? undefined : answer;
+  }
+
   async costCeiling(): Promise<Fact> {
     const { question, why } = FIELDS.costCeiling;
     this.deps.ui.say(why);
@@ -138,6 +150,7 @@ class Intake {
   /** An answer with a number may still hold the old price. */
   private async recheck([key, ...recheck]: string[]): Promise<void> {
     let { facts } = this.state;
+    let more: Partial<PlanState> = {};
     const old = getFact(facts, key!);
     if (old) {
       const choice = await chooseOne(this.deps.ui,
@@ -151,11 +164,12 @@ class Intake {
         const corrected = await this.newAnswer(old.key);
         if (!corrected) return;
         facts = setFact(facts, corrected);
+        if (corrected.text !== old.text) more = researchAgain(this.state, old.key, this.deps.ui);
       } else if (choice === 2) {
         facts = facts.filter((fact) => fact !== old);
       }
     }
-    await this.update({ facts, recheck });
+    await this.update({ facts, recheck, ...more });
   }
 
   // The first message

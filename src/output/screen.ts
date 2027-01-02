@@ -9,6 +9,7 @@ import {
   shareLine,
 } from './figures.js';
 import { ownerText } from './issues.js';
+import { adCostLines, findingLines } from './research.js';
 import { oneLine } from './text.js';
 
 // The approval screen is read in a terminal, so it has no Markdown.
@@ -43,7 +44,9 @@ function strategySections(state: PlanState, strategy: Strategy): string[] {
     [`${CAMPAIGN_NAMES[rule.stage]}:`, ...indented(
       [...ruleLines(state, numbers, rule), ...shareLine(state, numbers, rule)])]);
   return [
-    ...section('NUMBERS', indented([...numberLines(state, numbers), BREAK_EVEN_MEANING])),
+    ...section('NUMBERS', indented([
+      ...numberLines(state, numbers), BREAK_EVEN_MEANING,
+      ...(state.research ? adCostLines(state.research) : [])])),
     ...section('CAMPAIGNS', [
       ...(structureWhy ? [oneLine(structureWhy)] : []),
       ...campaignLines(state, strategy),
@@ -71,6 +74,7 @@ export function renderStrategy(state: PlanState): string {
     ...(strategy ? strategySections(state, strategy) : [NO_STRATEGY]),
     ...section('ADS TO CHECK', bullets((state.issues ?? []).map(issueLine))),
     ...section('POINTS TO THINK ABOUT', bullets(review?.concerns ?? [])),
+    ...section('WHAT I FOUND ON THE WEB', indented(state.research ? findingLines(state.research) : [])),
     NOT_GUARANTEED,
   ].join('\n\n');
 }

@@ -4,7 +4,7 @@ import { evenShare, raisedDailyBudget, type EvenShare, type StageRules } from '.
 import type { PlanState } from '../state.js';
 import type { Strategy } from '../steps/strategy.js';
 import { aboutOrders, currencyOf, guessedBreakEven, type Numbers } from '../steps/review.js';
-import type { Stage, StageName } from '../structure.js';
+import type { CostBasis, Stage, StageName } from '../structure.js';
 
 // The lines with figures, shared by the approval screen and the plan. Every line that shows an
 // estimated figure, or one worked out from an estimate, says so.
@@ -19,6 +19,12 @@ export const BREAK_EVEN_MEANING = 'Break-even is the most you can spend on ads f
 export const NOT_GUARANTEED = 'Results are not guaranteed. Every forecast here may turn out wrong.';
 export const ORDER_NOTE = 'Campaigns run one after the other. Do not start the next one until you '
   + 'have judged the one before.';
+
+/** Which cost a forecast of orders rests on. */
+const AT_COST: Record<CostBasis, string> = {
+  past: 'at the cost per order of your past ads', range: 'at the high end of the estimated cost per order',
+  ceiling: 'at the cost per order you chose',
+};
 
 const ESTIMATE = ' (estimate)';
 const mark = (guess: boolean) => (guess ? ESTIMATE : '');
@@ -72,7 +78,7 @@ export function numberLines(state: PlanState, numbers: Numbers): string[] {
   const price = getFact(facts, 'price')?.value;
   const budget = getFact(facts, 'budget')?.value;
   const guess = mark(expected.source === 'estimate');
-  const source = expected.source === 'calculated' ? ' (from your past ads)' : guess;
+  const source = expected.basis === 'past' ? ' (from your past ads)' : guess;
   const cost = expected.low === expected.high
     ? `${money(expected.high)}${source}`
     : `${money(expected.low)} to ${money(expected.high)}${source}. The plan uses the high end.`;
@@ -152,7 +158,7 @@ export function shareText(state: PlanState, strategy: Strategy, rule: StageRules
   const fallback = rule.stage === 'test' && byOrders && strategy.winnerRule;
   return [[
     `If the budget is shared evenly, each of the ${share.ads} ads gets about `
-      + `${money(share.adBudget)}, which could bring ${aboutOrders(share.orders)}${ESTIMATE}.`,
+      + `${money(share.adBudget)}, which could bring ${aboutOrders(share.orders)}${ESTIMATE} ${AT_COST[strategy.numbers.expected.basis]}.`,
     'Meta does not share it evenly: some ads get much more than others.',
     ...(share.enoughToJudge ? [] : [
       `Many of the ads may not reach the ${rule.judgeAfterOrders} orders needed to judge their `
@@ -169,6 +175,6 @@ export function shareLine(state: PlanState, numbers: Numbers, rule: StageRules):
   const share = shareFor(state, numbers, rule);
   if (!share) return [];
   return [`Even share: ${moneyFor(state)(share.adBudget)} for each of ${share.ads} ads, `
-    + `${aboutOrders(share.orders)} each${ESTIMATE}. Meta does not share evenly`
+    + `${aboutOrders(share.orders)} each${ESTIMATE} ${AT_COST[numbers.expected.basis]}. Meta does not share evenly`
     + `${share.enoughToJudge ? '' : ', so cost per order is only a first sign, not proof'}.`];
 }
