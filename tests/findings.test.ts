@@ -129,6 +129,16 @@ describe('a number from the web', () => {
     expect(webNumbers(text, ages, FACTS)).toHaveLength(count);
   });
 
+  const prices = [finding('competitors', 'Straps cost $25, $30 or $45')];
+  test.each([['a bag under 30', 1], ['budget under 30', 1], ['a bag between 25 and 45', 2], ['30 and under', 1],
+    ['30+ for a strap', 1], ['a bag, 25 to 45', 2], ['women want a bag under 30', 1], ['৩০ থেকে ৪৫ এর ব্যাগ', 2],
+    ['women over 30', 0], ['Women, 25 to 45', 0], ['parents between 30 and 45', 0], ['30+ women', 0], ['aged 30', 0],
+    ['men who are under 30', 0], ['30 years and older', 0], ['people in their 30s', 0], ['২৫ থেকে ৪৫ বছরের নারী', 0],
+    ['নারী ২৫ থেকে ৪৫', 0], ['৩০ বছরের বেশি বয়সী', 0]])(
+    'with a web price, "%s" holds %i figures from the web', (text, count) => {
+      expect(webNumbers(text, prices, FACTS)).toHaveLength(count);
+    });
+
   test('that the owner named is allowed', () => {
     const price = [finding('competitors', 'Bags cost $1,500')];
     expect(webNumbers('They spend $1,500', price, FACTS)).toEqual(['1,500']);
@@ -183,6 +193,28 @@ describe('when the guard refuses three answers', () => {
     }
     const saved = await plan.saved();
     expect(saved).toMatchObject({ step: 'approval', research: WEB, review: { buyers: web.buyers } });
+  });
+
+  test('after a change request, no reason that rests on the web comes back', async () => {
+    const start = ready();
+    // Saved before reasons were checked.
+    start.strategy!.campaigns[0]!.why = 'They compare us with shops that give 50% off.';
+    const plan = await planAt(start);
+    const copied = { campaigns: [{ ...strategyReply('They saw 50% off.').campaigns[0]! }] };
+    const { deps, model, labels } = plan.deps([CHANGE_STRATEGY, 'Aim at students', APPROVE],
+      { ...replies(), strategy: [copied, copied, copied, strategyReply('Students carry books.')] });
+    const done = await runFlow(plan.state, deps);
+    expect(labels().slice(0, 5)).toEqual(['strategy', 'strategy', 'strategy', 'strategy', 'ads']);
+    const [first, , , last] = model.calls;
+    expect(first!.system).toMatch(/age, interest and reason/);
+    expect(last!.system + last!.prompt).not.toMatch(/50%|web findings/);
+    expect(last!.prompt).toContain('Aim at students');
+    expect(last!.prompt).toContain('Adults who go to work');
+    expect(last!.prompt.split('<data name="earlier strategy">')[1]).not.toContain('"why"');
+    expect(last!.system).not.toMatch(/interest and reason/);
+    expect(last!.system).toMatch(/new reason for each campaign/i);
+    for (const { label, prompt } of model.calls.slice(4)) expect([label, prompt.includes('50%')]).toEqual([label, false]);
+    expect(done.strategy!.campaigns[0]!.why).toBe('Students carry books.');
   });
 
   test.each([['bad', { buyers: [] }], ['refused', new BadOutputError('no')]])(
@@ -346,6 +378,25 @@ describe('a different cost per order', () => {
       const changed = await changeFact(past.state, two.deps);
       expect(getFact(changed.facts, 'pastOrders')?.value).toBe(4);
       expect(one.ui.text + two.ui.text).not.toContain('gave earlier');
+    });
+
+    test.each([['pastSpend', '0', false], ['pastOrders', '0', false], ['pastSpend', '900', true]])(
+      'is announced when a new %s of %s takes past results away', async (key, text, asksOrders) => {
+        const facts = [...FACTS, ...PAST, chosen(20000, '$200.00')];
+        const plan = await planAt(ready(facts));
+        const { deps, ui } = plan.deps([at(key, facts), text]);
+        await changeFact(plan.state, deps);
+        expect(ui.text).toContain('will use the cost per order you gave earlier, $200.00');
+        expect(ui.text.includes('unless your past ads give one')).toBe(asksOrders);
+      });
+
+    test('does not speak of past ads when nobody will ask about them', async () => {
+      const plan = await planAt({ ...unused(), facts: [...FACTS, PAST[0]!, chosen(20000, '$200.00')],
+        skipped: ['pastOrders'] });
+      const { deps, ui } = plan.deps([at('budget'), '6000']);
+      await changeFact(plan.state, deps);
+      expect(ui.text).toContain('gave earlier');
+      expect(ui.text).not.toContain('past ads');
     });
 
     test('a change of the audience keeps the figures', async () => {

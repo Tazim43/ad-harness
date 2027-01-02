@@ -15,7 +15,8 @@ const pattern = (...parts: string[]) => new RegExp(parts.join('|').normalize(), 
 const AGE_TEXT = pattern(
   `(?<!\\p{L})(?:aged?|ages|age groups?|age range)[\\s:]*(?:(?:of|from|between|over|under)\\s+)?${AGES}`,
   `${AGES}[\\s\\p{Pd}]*(?:years?|yrs?)[\\s\\p{Pd}]*olds?(?!\\p{L})`,
-  `${AGES}\\s*(?:years?|yrs?)?\\s*(?:and|or)\\s+(?:older|younger|over|under|above|up)(?!\\p{L})`,
+  `${AGES}\\s*(?:years?|yrs?)?\\s*(?:and|or)\\s+(?:older|younger)(?!\\p{L})`,
+  `${AGES}\\s*(?:years?|yrs?)\\s+(?:and|or)\\s+(?:over|under|above|up)(?!\\p{L})`,
   '(?<!\\p{L})in\\s+(?:their|his|her|the)\\s+(?:(?:early|mid|late)[\\s\\p{Pd}]*)?[1-9]0s(?:\\s*(?:and|or|to|\\p{Pd})\\s*[1-9]0s)?(?!\\p{L})',
   `বয়স[\\p{L}\\p{M}]*[\\s:]*${AGES}`,
   `${AGES}\\s*(?:বছর[\\p{L}\\p{M}]*\\s*)?(?:(?:বেশি|কম|উপরে|ওপরে|নিচে|ঊর্ধ্ব)[\\p{L}\\p{M}]*\\s*)?বয়[\\p{L}\\p{M}]*`);
@@ -23,6 +24,7 @@ const AGE_TEXT = pattern(
 /** May be an age, if nothing around it says otherwise. */
 const MAYBE_AGE = pattern(
   `(?<!\\p{L})(?<!(?:costs?|prices?|priced|sells?|sold|pays?|charges?|spends?)\\s+(?:for\\s+)?)(?:over|under|above|below|between)\\s+${AGES}`,
+  `${AGES}\\s+(?:and|or)\\s+(?:over|under|above|up)(?!\\p{L})`,
   '(?<!\\p{Nd}[.,]?)\\p{Nd}{2}\\+');
 
 /** What is counted or measured. Ages are followed by people, by a pause or by nothing. */
@@ -38,6 +40,21 @@ const UNIT_AFTER = new RegExp(`^(?:[\\s\\p{Pd}+]*(?:${[
   'গ্রাম', 'কেজি', 'লিটার', 'পিস', 'সেট', 'জোড়া', 'রঙ', 'রং', 'কালার', 'সাইজ', 'ডিজাইন', 'মডেল', 'দোকান', 'অর্ডার', 'জন',
 ].join('|')})(?:(?<=\\p{Script=Bengali}\\p{M}*)[\\p{L}\\p{M}]*|(?![\\p{L}\\p{M}]))|টি|টা|খানা)`.normalize(), 'iu');
 const SIZE_BEFORE = new RegExp('(?:(?<!\\p{L})sizes?|সাইজ[\\p{L}\\p{M}]*)[\\s:]*(?:(?:is|are|of|from)\\s+)?$'.normalize(), 'iu');
+
+// Words for people and ages. Only these tell an age from a price without a currency.
+const PERSON = `(?:(?<!\\p{L})(?:${[
+  'wom[ae]n', 'm[ae]n', 'lad(?:y|ies)', 'girls?', 'boys?', 'guys?', 'people', 'persons?', 'adults?', 'students?', 'teens?',
+  'teenagers?', 'parents?', 'mothers?', 'fathers?', 'mums?', 'moms?', 'dads?', 'couples?', 'professionals?', 'workers?',
+  'commuters?', 'travell?ers?', 'buyers?', 'customers?', 'shoppers?', 'users?', 'owners?', 'anyone', 'everyone', 'those',
+  'aged?', 'ages', 'years?',
+].join('|')})(?!\\p{L})|(?<![\\p{L}\\p{M}])(?:${[
+  'নারী', 'মহিলা', 'পুরুষ', 'মানুষ', 'তরুণ', 'ছাত্র', 'শিক্ষার্থী', 'মায়ে', 'বাবা', 'মেয়ে', 'ছেলে', 'অভিভাবক', 'চাকরিজীবী', 'ক্রেতা',
+  'গ্রাহক', 'বছর', 'বয়স',
+].join('|')})[\\p{L}\\p{M}]*)`;
+const PERSON_BEFORE = new RegExp(`${PERSON}[\\s,:(]*(?:who(?:\\s+are|['’]re)\\s+)?$`.normalize(), 'iu');
+const PERSON_AFTER = new RegExp(`^[\\s\\p{Pd}]*${PERSON}`.normalize(), 'iu');
+const isAboutPeople = (text: string, start: number, end: number) =>
+  PERSON_BEFORE.test(text.slice(0, start)) || PERSON_AFTER.test(text.slice(end));
 
 /** True when the words around a number or a range say that it counts or measures something. */
 const isMeasured = (text: string, start: number, end: number) =>
@@ -86,13 +103,16 @@ function agesIn(text: string, numbers: Read[], prices: Set<string>): Set<Read> {
     }
   };
   addAll(AGE_TEXT, (found) => found.every((one) => isBetween(one, 1, 99)));
+  /** A number that the web gives as a price needs a word for a person or an age beside it. */
+  const mayBeAge = (found: FoundNumber[], start: number, end: number) => !isMeasured(text, start, end)
+    && (!found.some(({ key }) => prices.has(key)) || isAboutPeople(text, start, end));
   addAll(MAYBE_AGE, (found, start, end) =>
-    found.every((one) => isBetween(one, 13, 99)) && !isMeasured(text, start, end));
+    found.every((one) => isBetween(one, 13, 99)) && mayBeAge(found, start, end));
   for (const one of numbers) {
     // A range alone, such as "Women 25 to 45", needs the most care.
     const ends = one.partner && [one, one.partner];
-    if (ends && !one.isMoney && ends.every((end) => isBetween(end, MIN_AGE, MAX_AGE) && !prices.has(end.key))
-      && !isMeasured(text, Math.min(...ends.map(({ start }) => start)), Math.max(...ends.map(({ end }) => end)))) {
+    if (ends && !one.isMoney && ends.every((end) => isBetween(end, MIN_AGE, MAX_AGE))
+      && mayBeAge(ends, Math.min(...ends.map(({ start }) => start)), Math.max(...ends.map(({ end }) => end)))) {
       ages.add(one);
     }
   }

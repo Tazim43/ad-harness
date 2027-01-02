@@ -63,12 +63,14 @@ ${asData(WEB_DATA, research.findings.map(({ topic, summary, readOn, eventDate })
 /**
  * Asks for texts that the ad writer reads. A figure that only a web page gives is a bad answer. When
  * nothing else is wrong with any answer, the request is repeated once without the findings, and
- * needs no such check then. `textsOf` gives the texts to check.
+ * needs no such check then. `textsOf` gives the texts to check, and
+ * `isRepeat` tells the request to leave out whatever else may rest on a finding.
  */
 export async function askWithoutWebNumbers<T>(
-  model: ModelProvider, state: PlanState, requestFor: (state: PlanState) => ModelRequest<T>, textsOf: (answer: T) => string[],
+  model: ModelProvider, state: PlanState, 
+  requestFor: (state: PlanState, isRepeat: boolean) => ModelRequest<T>, textsOf: (answer: T) => string[],
 ): Promise<T> {
-  const request = requestFor(state);
+  const request = requestFor(state, false);
   const { research, strategyRequests = [], strategyChange } = state;
   const findings = research?.findings ?? [];
   if (findings.length === 0) return askModel(model, request);
@@ -85,7 +87,7 @@ export async function askWithoutWebNumbers<T>(
     return await askModel(model, { ...request, schema });
   } catch (error) {
     if (!(error instanceof BadOutputError) || refused < ATTEMPTS) throw error;
-    return askModel(model, requestFor({ ...state, research: undefined }), 1).catch((last: unknown) => {
+    return askModel(model, requestFor({ ...state, research: undefined }, true), 1).catch((last: unknown) => {
       // The first message counts the tries.
       throw last instanceof BadOutputError ? error : last;
     });

@@ -110,14 +110,13 @@ export async function changeFact(state: PlanState, deps: Deps): Promise<PlanStat
   return { ...next, ...researchAgain(state, fact.key, deps.ui) };
 }
 
-/** A plan saved earlier can hold a cost of the owner that its figures did not use. New ones will. */
-function sayIfCostIsNew({ strategy }: PlanState, { facts }: PlanState, ui: Ui): void {
+/** The figures may have rested on the range or on past results, while a cost of the owner was saved. */
+function sayIfCostIsNew({ strategy }: PlanState, { facts, askAgain }: PlanState, ui: Ui): void {
   const cost = getFact(facts, 'costCeiling');
   const spent = getFact(facts, 'pastSpend')?.value;
   const orders = getFact(facts, 'pastOrders')?.value;
-  if (!cost || strategy?.numbers.expected.basis !== 'range' || (spent && orders)) return;
-  // The orders may still be asked for.
-  const unless = spent && orders === undefined ? ', unless your past ads give one' : '';
+  if (!cost || !strategy || strategy.numbers.expected.basis === 'ceiling' || (spent && orders)) return;
+  const unless = spent && askAgain?.includes('pastOrders') ? ', unless your past ads give one' : '';
   ui.say(`The new plan will use the cost per order you gave earlier, ${cost.text} (an estimate)${unless}. `
     + 'You can change or remove it when you see the new strategy.');
 }
