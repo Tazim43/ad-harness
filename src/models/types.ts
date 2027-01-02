@@ -41,7 +41,7 @@ export interface SearchResult {
   searchesUsed: number;
   /** False when the answer was cut short or has no text. The rest is never fetched. */
   complete: boolean;
-  /** One sentence for the user, when at least one search failed. */
+  /** One sentence for the user, when a search failed. Reaching maxSearches after one that worked is no failure. */
   problem?: string;
 }
 
@@ -73,4 +73,17 @@ export class BadOutputError extends Error {
 /** The provider could not be used. The message is shown to the user as it is. */
 export class ProviderError extends Error {
   override name = 'ProviderError';
+}
+
+/**
+ * The provider refused the request, or it was never sent, so nothing ran: no answer and no search.
+ * Only for errors where that is certain. The owner can fix the cause and try again.
+ */
+export class RequestRefusedError extends ProviderError {
+  override name = 'RequestRefusedError';
+}
+
+/** No web search can work with this provider or account, so another try will not help. */
+export class SearchUnavailableError extends ProviderError {
+  override name = 'SearchUnavailableError';
 }

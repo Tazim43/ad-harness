@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { main } from '../src/cli.js';
 import { ClaudeModel } from '../src/models/claude.js';
 import { createProvider } from '../src/models/index.js';
-import { ProviderError, type ModelProvider, type ModelRequest } from '../src/models/types.js';
+import { ProviderError, RequestRefusedError, type ModelProvider, type ModelRequest } from '../src/models/types.js';
+import { SEARCH_SHARE, TOPICS } from '../src/research.js';
 import type { PlanState } from '../src/state.js';
 import { TerminalUi } from '../src/ui.js';
 import { APPROVE, FACTS, ID, planAt as newPlan, replies } from './plan-fixtures.js';
@@ -156,6 +157,38 @@ describe('stopping and errors', () => {
     expect(existsSync(plan.store.planFile(ID))).toBe(true);
   });
 
+  test('Ctrl-C during a web search keeps the count, and the plan goes on with the searches left', async () => {
+    const plan = await planAt({ step: 'research' });
+    const { deps, ui, model } = plan.deps([], replies());
+    let signal: AbortSignal | undefined;
+    const hanging: ModelProvider = { name: 'hanging', generate: (req) => model.generate(req), search: (req) => {
+      signal = req.signal;
+      setImmediate(() => process.emit('SIGINT'));
+      return new Promise(() => {});
+    } };
+    expect(await main(['resume', ID], { ...deps, model: hanging })).toBe(130);
+    expect(signal?.aborted).toBe(true);
+    expect(ui.text).toContain('Looking at what similar shops offer.');
+    expect(ui.text).toContain(resume);
+    const saved = await plan.saved();
+    expect(saved).toMatchObject({ step: 'research',
+      research: { searchesUsed: 2, doneTopics: [], failedTopics: [], findings: [], problems: [] } });
+
+    const again = plan.deps([APPROVE], { ...replies(), 'research-question': [{ question: 'Which size fits?' }] },
+      Object.fromEntries(TOPICS.map((topic) => [`search-${topic}`, [{ searchesUsed: SEARCH_SHARE[topic] }]])));
+    expect(await main(['resume', ID], again.deps)).toBe(0);
+    expect(again.model.searches.map(({ maxSearches }) => maxSearches)).toEqual([2, 2, 1, 1]);
+  });
+
+  test('a refused search stops with the resume command, and resume searches again', async () => {
+    const plan = await planAt({ step: 'research' });
+    const first = plan.deps([], {}, { 'search-competitors': [new RequestRefusedError('No credit left.')] });
+    expect(await main(['resume', ID], first.deps)).toBe(1);
+    expect(first.ui.text).toContain('No credit left.');
+    expect(first.ui.text).toContain(resume);
+    expect(await plan.saved()).toMatchObject({ step: 'research', research: { searchesUsed: 0, doneTopics: [] } });
+  });
+
   test('a provider error is shown without a stack trace', async () => {
     const plan = await planAt();
     const cause = new Error('raw-body sk-ant-secret');
@@ -184,6 +217,80 @@ describe('stopping and errors', () => {
       await main(argv, { ...deps, ui });
       expect(close).toHaveBeenCalled();
     }
+  });
+});
+
+describe('one window for each plan', () => {
+  const lockOf = (plan: Awaited<ReturnType<typeof planAt>>) => join(plan.store.dir(ID), 'session.lock');
+  const openElsewhere = /already open in another window/;
+
+  test('a plan that another running program has open is refused, without a call or a change', async () => {
+    const plan = await planAt();
+    await writeFile(lockOf(plan), `${process.ppid}\n`);
+    for (const argv of [['resume', ID], ['fix-image', ID, 'single-1']]) {
+      const { deps, ui, labels } = plan.deps([APPROVE], replies());
+      expect(await main(argv, deps)).toBe(1);
+      expect(ui.text).toMatch(openElsewhere);
+      expect(ui.text).toContain(lockOf(plan));
+      expect([labels(), ui.asked]).toEqual([[], []]);
+    }
+    expect(await plan.saved()).toEqual(plan.state);
+    expect(await readFile(lockOf(plan), 'utf8')).toBe(`${process.ppid}\n`);
+  });
+
+  test('holds the process id while it is open, and a second session is refused', async () => {
+    const plan = await planAt();
+    const { deps, model } = plan.deps([], replies());
+    const inside: unknown[] = [];
+    const nested: ModelProvider = { name: 'nested', generate: async (req) => {
+      if (req.label === 'buyers') {
+        inside.push(await readFile(lockOf(plan), 'utf8'));
+        const other = plan.deps([], replies());
+        inside.push(await main(['resume', ID], other.deps), other.ui.text, other.labels());
+      }
+      return model.generate(req);
+    } };
+    expect(await main(['resume', ID], { ...deps, model: nested })).toBe(130);
+    expect(inside).toEqual([`${process.pid}\n`, 1, expect.stringMatching(openElsewhere), []]);
+    expect(existsSync(lockOf(plan))).toBe(false);
+  });
+
+  // The last is this process, which has not opened the plan: an old number that was given out again.
+  test.each([['a number that no process has', 2 ** 30], ['its own number', process.pid]])(
+    'a lock with %s is taken over', async (_name, pid) => {
+      const plan = await planAt();
+      await writeFile(lockOf(plan), `${pid}\n`);
+      expect(await main(['resume', ID], plan.deps([APPROVE], replies()).deps)).toBe(0);
+      expect(existsSync(lockOf(plan))).toBe(false);
+      expect((await plan.saved()).step).toBe('done');
+    });
+
+  test('a lock that cannot be read is respected', async () => {
+    const plan = await planAt();
+    await writeFile(lockOf(plan), '');
+    const { deps, ui } = plan.deps([]);
+    expect(await main(['resume', ID], deps)).toBe(1);
+    expect(ui.text).toMatch(openElsewhere);
+  });
+
+  test.each([['an error', new Error('boom'), 1], ['a provider error', new ProviderError('offline'), 1]])(
+    'is closed again after %s', async (_name, error, code) => {
+      const plan = await planAt();
+      expect(await main(['resume', ID], plan.deps([], { buyers: [error] }).deps)).toBe(code);
+      expect((await readdir(plan.store.dir(ID))).sort()).toEqual(['photo.png', 'state.json']);
+    });
+
+  test('a new plan is locked too', async () => {
+    const plan = await planAt();
+    const { deps, ui } = plan.deps([]);
+    let locks: boolean[] = [];
+    ui.ask = async () => {
+      const ids = (await readdir(plan.plans)).filter((id) => id !== ID);
+      locks = ids.map((id) => existsSync(join(plan.plans, id, 'session.lock')));
+      throw new Error('enough');
+    };
+    await main(['new'], deps);
+    expect(locks).toEqual([true]);
   });
 });
 

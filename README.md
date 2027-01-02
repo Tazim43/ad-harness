@@ -93,7 +93,7 @@ Press Ctrl-C to stop at any time. Your answers are saved.
 
 ## Where your plans are saved
 
-In a folder called `plans`, inside the folder you are in when you run the command. Run `resume` and `fix-image` from that same folder.
+In a folder called `plans`, inside the folder you are in when you run the command. Run `resume` and `fix-image` from that same folder. A plan can be open in only one window at a time.
 
 Each plan has its own folder with:
 
@@ -136,18 +136,20 @@ Meta changes its rules and screen names. Check them in Meta's own help pages bef
 
 Your answers, including costs and budget, and your product photo are sent to the AI provider that writes the plan. The provider may keep them for up to 30 days. Check your provider's terms, and do not type anything you would not want to send, such as a customer's name or phone number.
 
+The tool also asks the provider to search the web, for example for competitor offers. Those requests hold only the answers that your ads may show, such as the product, the price and the places you sell to. They never hold your costs, budget, past results or photo.
+
 The tool does not publish anything and does not connect to your Meta account.
 
 ## Costs
 
-Every real AI call costs money, charged to your Claude account. One plan takes several calls, and more when ads have to be rewritten or you change your answers. `fix-image` also makes calls. Check the prices and set a spending limit with your provider. This is separate from the money you spend on ads.
+Every real AI call and web search costs money, charged to your Claude account. One plan takes several calls, and more when ads have to be rewritten or you change your answers. `fix-image` also makes calls. Check the prices and set a spending limit with your provider. This is separate from the money you spend on ads.
 
 ## What it does not do
 
 - It publishes nothing and spends no ad money. You create the campaign in Ads Manager yourself.
 - It generates no images. It writes image prompts that you paste into an image generator of your choice, with your photo.
 - It promises no sales. Every forecast may be wrong.
-- It does no web research.
+- Its web research is small: at most 8 searches for each plan. What it finds is never used as a claim in your ads.
 - It remembers nothing from one plan to the next.
 
 The checks can miss things. Read every ad yourself before you publish it.

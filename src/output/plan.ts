@@ -9,6 +9,7 @@ import {
   shareText, workingLines,
 } from './figures.js';
 import { checkSummary, issueBlock } from './issues.js';
+import { researchGap } from './research.js';
 import { inline } from './text.js';
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n');
@@ -123,6 +124,7 @@ function measuringSection(state: PlanState, strategy: Strategy): string[] {
 
 export function renderPlan(state: PlanState): string {
   const { strategy } = state;
+  const gap = researchGap(state.research);
   return `${[
     ...header(state),
     ...beforePublishing(state),
@@ -132,6 +134,6 @@ export function renderPlan(state: PlanState): string {
         ...measuringSection(state, strategy)]
       : [NO_STRATEGY]),
     '## What was not done',
-    list(['No web research was done.', 'Nothing was published.']),
+    list([...(gap ? [inline(gap)] : []), 'Nothing was published.']),
   ].join('\n\n')}\n`;
 }

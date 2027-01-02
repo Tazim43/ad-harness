@@ -38,8 +38,9 @@ export async function findModel(): Promise<ModelProvider> {
 }
 
 const NOTICE = 'Before we start: your answers and your product photo are sent to the AI provider '
-  + 'that writes the plan. The provider may keep them for 30 days. This tool publishes nothing and '
-  + 'spends no ad money.';
+  + 'that writes the plan. The provider may keep them for 30 days. It also searches the web for things '
+  + 'such as competitor offers, without seeing your costs, budget or past results for that. This tool '
+  + 'publishes nothing and spends no ad money.';
 
 /** Says once on each computer where the owner's details go. */
 export async function showNoticeOnce(ui: Ui): Promise<void> {

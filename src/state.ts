@@ -4,11 +4,14 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:
 import { join } from 'node:path';
 import { z } from 'zod';
 import { CORE_KEYS } from './facts.js';
+import { lockFile } from './lock.js';
 import { loadPhoto } from './photo.js';
+import type { Finding, Research, Unread } from './research.js';
 import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
 import type { Numbers, Review } from './steps/review.js';
 import type { Strategy } from './steps/strategy.js';
+import { TOPICS } from './topics.js';
 
 const FactSchema = z.strictObject({
   key: z.string(),
@@ -20,7 +23,7 @@ const FactSchema = z.strictObject({
 });
 
 const StepSchema = z.enum(
-  ['intake', 'review', 'strategy', 'approval', 'ads', 'checks', 'done']);
+  ['intake', 'research', 'review', 'strategy', 'approval', 'ads', 'checks', 'done']);
 export type Step = z.infer<typeof StepSchema>;
 
 /** The youngest and oldest age a saved or new audience may have. */
@@ -125,6 +128,36 @@ const IssueSchema: z.ZodType<Issue> = z.strictObject({
   forOwner: z.string().optional(),
 });
 
+const TopicSchema = z.enum(TOPICS);
+
+const FindingSchema: z.ZodType<Finding> = z.strictObject({
+  topic: TopicSchema,
+  summary: z.string(),
+  url: z.string(),
+  title: z.string(),
+  readOn: z.iso.date(),
+  eventDate: z.iso.date().optional(),
+});
+
+const UnreadSchema: z.ZodType<Unread> = z.strictObject({
+  topic: TopicSchema,
+  question: z.string().optional(),
+  readOn: z.iso.date(),
+  sources: z.array(z.strictObject({ title: z.string(), url: z.string() })),
+  passages: z.array(z.strictObject({ text: z.string(), urls: z.array(z.string()) })),
+  complete: z.boolean(),
+  problem: z.string().optional(),
+});
+
+const ResearchSchema: z.ZodType<Research> = z.strictObject({
+  searchesUsed: z.int().min(0),
+  doneTopics: z.array(TopicSchema),
+  failedTopics: z.array(TopicSchema),
+  findings: z.array(FindingSchema),
+  problems: z.array(z.string()),
+  unread: UnreadSchema.optional(),
+});
+
 // Strict, so that a field this version does not know is never dropped without a word.
 // A task that stores something new adds its optional field here.
 export const PlanStateSchema = z.strictObject({
@@ -149,6 +182,8 @@ export const PlanStateSchema = z.strictObject({
   askAgain: z.array(z.enum(CORE_KEYS)).optional(),
   /** Keys of answers with a number, until the user says whether they fit the new price or currency. */
   recheck: z.array(z.string()).optional(),
+  /** What the web said. Missing in plans that were past the questions before there was research. */
+  research: ResearchSchema.optional(),
   /** The first half of the review, until the whole review is there. */
   buyersFound: z.strictObject(BUYERS_FIELDS).optional(),
   review: ReviewSchema.optional(),
@@ -180,6 +215,11 @@ export interface PlanStore {
   save(s: PlanState): Promise<void>;
   load(id: string): Promise<PlanState>;
   dir(id: string): string;
+  /**
+   * Keeps other windows out of the plan until the function it gives is called. Throws PlanError if
+   * another window has it open.
+   */
+  lock(id: string): Promise<() => Promise<void>>;
   /** The names of all saved plans, oldest first. */
   list(): Promise<string[]>;
   /** Where the finished plan is, or will be. */
@@ -204,7 +244,7 @@ function randomPart(): string {
 }
 
 /** The user's own calendar date, not the date in London. */
-function localDate(now: Date): string {
+export function localDate(now: Date): string {
   const two = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
@@ -281,6 +321,22 @@ export function filePlanStore(root: string): PlanStore {
     return state;
   }
 
+  async function lock(id: string): Promise<() => Promise<void>> {
+    const file = join(dir(id), 'session.lock');
+    let release;
+    try {
+      release = await lockFile(file);
+    } catch (error) {
+      throw new PlanError(`The plan could not be opened, because this file could not be written: ${file}`,
+        { cause: error });
+    }
+    if (!release) {
+      throw new PlanError('This plan is already open in another window. Continue there, or close that '
+        + `window first. If no other window is open, delete this file and try again: ${file}`);
+    }
+    return release;
+  }
+
   async function attachPhoto(id: string, sourcePath: string): Promise<string> {
     const folder = dir(id);
     const { image } = await loadPhoto(sourcePath);
@@ -337,7 +393,7 @@ export function filePlanStore(root: string): PlanStore {
   }
 
   return {
-    create, save, load, dir, attachPhoto, list, planFile, readPlan, keepOldPlan,
+    create, save, load, dir, lock, attachPhoto, list, planFile, readPlan, keepOldPlan,
     writePlan: (id, markdown) => writeAtomic(planFile(id), markdown),
   };
 }

@@ -62,7 +62,7 @@ For `losing-offer`, also check that the plan says clearly that every order loses
 
 ## Running the samples
 
-`npm run eval` runs all six. `npm run eval -- clothing` runs one. It shows which samples will run, the most model calls it can make and the model, then waits for you to type `yes`. **Real model calls cost money.**
+`npm run eval` runs all six. `npm run eval -- clothing` runs one. It shows which samples will run, the most model calls and web searches it can make, and the model, then waits for you to type `yes`. **Real model calls and web searches cost money.**
 
 The test run answers no questions itself: each sample already holds its answers, and the strategy is approved automatically. So it does not test the conversation, the reading of your first message, or the reading of your photo.
 

@@ -4,6 +4,7 @@ import { BadOutputError } from './models/types.js';
 import { savePlan, showPlan } from './plan-file.js';
 import { checkAndFix, produceAds } from './produce.js';
 import { withProgress } from './progress.js';
+import { runResearch } from './research.js';
 import type { PlanState, Step } from './state.js';
 import { askApproval } from './steps/approval.js';
 import { askAboutLoss } from './steps/loss.js';
@@ -14,7 +15,9 @@ import { writeStrategy } from './steps/strategy.js';
 type DoStep = (state: PlanState, deps: Deps) => Promise<PlanState>;
 
 const STEPS: Record<Exclude<Step, 'done'>, DoStep> = {
-  intake: async (state, deps) => ({ ...await runIntake(state, deps), step: 'review' }),
+  intake: async (state, deps) => ({ ...await runIntake(state, deps), step: 'research' }),
+
+  research: async (state, deps) => ({ ...await runResearch(state, deps), step: 'review' }),
 
   review: async (state, deps) => {
     // After a changed fact, this asks for what the change has left open.
