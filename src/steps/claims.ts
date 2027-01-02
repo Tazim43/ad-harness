@@ -5,10 +5,10 @@ import { asData, askModel, DATA_RULE } from '../models/ask.js';
 import type { PlanState } from '../state.js';
 import type { Ad, Issue } from './ads.js';
 import type { Caption } from './captions.js';
-import { publicFactsBlock, text } from './prompt-parts.js';
+import { ownerLanguage, publicFactsBlock, text } from './prompt-parts.js';
 
 /** A finding for something that was not sent is a bad answer, so that it is never just dropped. */
-function answerSchema(ads: Ad[], captions: Caption[]) {
+function answerSchema(ads: Ad[], captions: Caption[], language: string) {
   const adIds = ads.map(({ id }) => id);
   const captionIds = captions.map(({ adId }) => adId);
   return z.object({
@@ -18,7 +18,8 @@ function answerSchema(ads: Ad[], captions: Caption[]) {
       kind: z.enum(['claim', 'policy']).describe(
         'claim: no fact supports it, or the picture would be untrue. policy: it breaks the Meta policy notes'),
       quote: text.describe('The exact words that are wrong, copied from the text'),
-      problem: text.describe('One plain sentence: what is wrong, and what to do about it. Do not quote a fact'),
+      problem: text.describe('One plain sentence: what is wrong, and what to do about it. Do not quote a fact. '
+        + `The shop owner reads it too, so write it in ${language}, in plain words, with no field, key or data names`),
     }).refine(({ adId, part }) => (part === 'caption' ? captionIds : adIds).includes(adId), {
       path: ['part'],
       error: 'This part was not sent for this adId. Use "caption" for a caption, and "ad" or "image" for an ad.',
@@ -69,7 +70,7 @@ ${asData('ads', ads.map(({ id, copy, callToAction, scene }) => ({ adId: id, copy
 ${asData('captions', captions.map(({ adId, versions }) => ({ adId, versions })))}`}
 
 Use the "adId" exactly as given.`,
-    schema: answerSchema(ads, captions),
+    schema: answerSchema(ads, captions, ownerLanguage(state)),
   });
 
   return issues.map(({ adId, part, kind, quote, problem }): Issue => {

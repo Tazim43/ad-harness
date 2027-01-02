@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { MeasuringSettings, StructureSettings } from '../src/playbooks.js';
-import { measuringRules } from '../src/rules.js';
+import { evenShare, measuringRules, raisedDailyBudget } from '../src/rules.js';
 import { planStructure } from '../src/structure.js';
 
 const settings: StructureSettings = {
@@ -31,4 +31,16 @@ test('stop spend never exceeds the stage budget', () =>
 test('gives no rules without a positive break-even', () => {
   expect(measuringRules(plan(600000, 30000, 0).stages, 0, measuring)).toEqual([]);
   expect(measuringRules(plan(600000).stages, -500, measuring)).toEqual([]);
+});
+
+test('raisedDailyBudget rounds down', () => {
+  expect(raisedDailyBudget(1428, 20)).toBe(1713);
+});
+
+test('evenShare gives what one of several ads gets, and the orders that could bring', () => {
+  expect(evenShare({ budget: 360000, ads: 4, costPerOrder: 36000, judgeAfterOrders: 5 }))
+    .toEqual({ ads: 4, adBudget: 90000, orders: 2, enoughToJudge: false });
+  expect(evenShare({ budget: 100, ads: 3, costPerOrder: 2, judgeAfterOrders: 16 }))
+    .toEqual({ ads: 3, adBudget: 33, orders: 16, enoughToJudge: true });
+  expect(evenShare({ budget: 100, ads: 1, costPerOrder: 2, judgeAfterOrders: 5 })).toBeNull();
 });

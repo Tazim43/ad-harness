@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  breakEven, formatMoney, isCurrency, parseMoney, parsePercent, toAsciiDigits,
+  breakEven, breakEvenParts, formatMoney, isCurrency, parseMoney, parsePercent, toAsciiDigits,
 } from '../src/money.js';
 
 const bag = { price: 100000, productCost: 45000, sellerDelivery: 8000,
@@ -110,4 +110,10 @@ test('isCurrency knows real codes only', () => {
   expect(isCurrency('taka')).toBe(false);
   expect(isCurrency('ZZZ')).toBe(false);
   expect(isCurrency('')).toBe(false);
+});
+
+test('breakEvenParts adds the product to the loss when a return cannot be sold again', () => {
+  const offer = { price: 1000, productCost: 450, sellerDelivery: 80, returnRateBp: 1500,
+    returnCost: 130, resalable: false };
+  expect(breakEvenParts(offer)).toEqual({ profit: 470, loss: 580, keptBp: 8500 });
 });

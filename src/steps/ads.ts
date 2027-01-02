@@ -40,6 +40,8 @@ export interface Issue {
    * never names a private fact.
    */
   detail: string;
+  /** The same in plain words for the owner, where `detail` is worded for the writer. */
+  forOwner?: string;
 }
 
 export function languagesOf(facts: Fact[]): Language[] {

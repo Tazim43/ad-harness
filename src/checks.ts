@@ -6,8 +6,14 @@ import type { Ad, Issue, Language } from './steps/ads.js';
 import type { Caption } from './steps/captions.js';
 import type { Stage } from './structure.js';
 
-// Checks made by code. An issue goes to the writer and into the plan, so its detail quotes only the
-// text being checked. It never names a private fact, not even to say that it was used.
+// Checks made by code. An issue goes to the writer, as `detail`, and into the plan, as `forOwner`.
+// Both quote only the text being checked. Neither names a private fact, not even to say it was used.
+
+export const UNKNOWN_FACT = 'The writer relied on something that is not among your answers for ads. '
+  + 'Check that every claim here is true.';
+export const NOT_BACKED = 'Nothing you told us for ads backs this up. Take it out unless it is true.';
+
+interface Problem { detail: string; forOwner: string }
 
 export interface CheckContext {
   facts: Fact[];
@@ -175,9 +181,9 @@ const KIND_NAMES: Record<Exclude<ClaimKind, 'salesPromise'>, string> = {
 
 function claimProblems(
   texts: string[], factsUsed: string[], { facts, playbooks }: CheckContext,
-): string[] {
+): Problem[] {
   const listed = publicFacts(facts).filter(({ key }) => factsUsed.includes(key));
-  const problems: string[] = [];
+  const problems: Problem[] = [];
   for (const [name, phrases] of Object.entries(playbooks.claimWords)) {
     const kind = name as ClaimKind;
     const finder = phraseFinder(phrases);
@@ -190,9 +196,14 @@ function claimProblems(
     const found = texts.flatMap(find);
     if (found.length === 0) continue;
     if (kind === 'salesPromise') {
-      problems.push(`The text promises sales or results: ${quoted(found)}. An ad must never do that. Take it out.`);
+      const detail = `The text promises sales or results: ${quoted(found)}. An ad must never do that. Take it out.`;
+      problems.push({ detail, forOwner: detail });
     } else if (!listed.some(({ text }) => find(text).length > 0)) {
-      problems.push(`The text claims ${KIND_NAMES[kind]}: ${quoted(found)}. No fact listed in "factsUsed" says so. Take it out, or list the fact that says it.`);
+      const claim = `The text claims ${KIND_NAMES[kind]}: ${quoted(found)}.`;
+      problems.push({
+        detail: `${claim} No fact listed in "factsUsed" says so. Take it out, or list the fact that says it.`,
+        forOwner: `${claim} ${NOT_BACKED}`,
+      });
     }
   }
   return problems;
@@ -215,15 +226,19 @@ function nameWords(facts: Fact[]): Set<string> {
   return new Set(words.map((word) => word.toLowerCase()));
 }
 
-function languageProblems(versions: Version[], { languages, facts }: CheckContext): string[] {
+function languageProblems(versions: Version[], { languages, facts }: CheckContext): Problem[] {
   const names = nameWords(facts);
-  const problems = languages
+  const problems: Problem[] = languages
     .filter((language) => !versions.some((version) => version.language === language))
-    .map((language) => `The ${NAMES[language]} version is missing.`);
+    .map((language) => {
+      const detail = `The ${NAMES[language]} version is missing.`;
+      return { detail, forOwner: `${detail} Write it yourself before you publish in ${NAMES[language]}.` };
+    });
   for (const { language, parts } of versions) {
     const name = NAMES[language];
     if (!languages.includes(language)) {
-      problems.push(`There is a ${name} version, but the ads are not in ${name}.`);
+      const detail = `There is a ${name} version, but the ads are not in ${name}.`;
+      problems.push({ detail, forOwner: `Do not use the ${name} version. You did not ask for ads in ${name}.` });
       continue;
     }
     const counts = Object.entries(parts).map(([part, text]) => {
@@ -237,9 +252,11 @@ function languageProblems(versions: Version[], { languages, facts }: CheckContex
     // A short part with a name in it may hold more letters of the other script, but not only those.
     const foreign = counts.filter(({ right, wrong }) => right === 0 && wrong > 0);
     if (foreign.length > 0) {
-      problems.push(`In the ${name} version, this is not written in ${name}: ${foreign.map(({ part }) => part).join(', ')}.`);
+      const detail = `In the ${name} version, this is not written in ${name}: ${foreign.map(({ part }) => part).join(', ')}.`;
+      problems.push({ detail, forOwner: `${detail} Rewrite it in ${name}.` });
     } else if (sum('wrong') > 0 && sum('right') <= sum('wrong')) {
-      problems.push(`The ${name} version must be written mainly in ${name}.`);
+      const detail = `The ${name} version must be written mainly in ${name}.`;
+      problems.push({ detail, forOwner: `${detail} Rewrite it before you use it.` });
     }
   }
   return problems;
@@ -251,10 +268,11 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 /** Characters as a reader sees them, because Bangla vowel signs count extra in `.length`. */
 const lengthOf = (text: string) => [...graphemes.segment(text)].length;
 
-function lengthProblem(language: Language, part: string, text: string, limit: number): string[] {
+function lengthProblem(language: Language, part: string, text: string, limit: number): Problem[] {
   const length = lengthOf(text);
-  return length <= limit ? [] : [
-    `The ${part} of the ${NAMES[language]} version has ${length} characters. It may have at most ${limit}.`];
+  if (length <= limit) return [];
+  const detail = `The ${part} of the ${NAMES[language]} version has ${length} characters. It may have at most ${limit}.`;
+  return [{ detail, forOwner: `${detail} Shorten it before you publish.` }];
 }
 
 // Whole items
@@ -262,47 +280,55 @@ function lengthProblem(language: Language, part: string, text: string, limit: nu
 /** The checks that ads and captions share. */
 function commonProblems(
   versions: Version[], factsUsed: string[], context: CheckContext,
-): [rule: string, detail: string][] {
+): (Problem & { rule: string })[] {
   const { facts } = context;
   const texts = versions.flatMap(({ parts, hashtags }) => [...Object.values(parts), ...hashtags]);
   const wrong = unknownNumbers(texts, context);
   const known = new Set(publicFacts(facts).map(({ key }) => key));
+  const named = (rule: string, problems: Problem[]) => problems.map((problem) => ({ rule, ...problem }));
   return [
-    ...languageProblems(versions, context).map((detail): [string, string] => ['language', detail]),
-    ...(factsUsed.every((key) => known.has(key)) ? [] : [['unknown_fact',
-      '"factsUsed" lists something that is not one of the facts for ads. List only keys of those facts, and take out any text that relied on it.'] as [string, string]]),
-    ...(wrong.length === 0 ? [] : [['number',
-      `The facts for ads do not give this number: ${quoted(wrong)}. Take it out, or use the exact number from a fact.`] as [string, string]]),
-    ...claimProblems(texts, factsUsed, context).map((detail): [string, string] => ['claim_words', detail]),
+    ...named('language', languageProblems(versions, context)),
+    ...named('unknown_fact', factsUsed.every((key) => known.has(key)) ? [] : [{
+      detail: '"factsUsed" lists something that is not one of the facts for ads. List only keys of those facts, and take out any text that relied on it.',
+      forOwner: UNKNOWN_FACT,
+    }]),
+    ...named('number', wrong.length === 0 ? [] : [{
+      detail: `The facts for ads do not give this number: ${quoted(wrong)}. Take it out, or use the exact number from a fact.`,
+      forOwner: `Your answers for ads do not give this number: ${quoted(wrong)}. Take it out if it is not right.`,
+    }]),
+    ...named('claim_words', claimProblems(texts, factsUsed, context)),
   ];
 }
 
 export function checkAd(ad: Ad, ctx: CheckContext): Issue[] {
   const { limits } = ctx.playbooks;
-  const problems: [string, string][] = ad.copy.flatMap(({ language, primaryText, headline }) => [
+  const problems = ad.copy.flatMap(({ language, primaryText, headline }) => [
     ...lengthProblem(language, 'primary text', primaryText, limits.primaryText),
     ...lengthProblem(language, 'headline', headline, limits.headline),
-  ]).map((detail) => ['length', detail]);
+  ]).map((problem) => ({ rule: 'length', ...problem }));
   if (!ctx.callToActions.includes(ad.callToAction)) {
-    problems.push(['call_to_action',
-      `The button "${ad.callToAction}" does not fit this campaign. Use: ${quoted(ctx.callToActions)}.`]);
+    const wrong = `The button "${ad.callToAction}" does not fit this campaign.`;
+    const choose = ctx.callToActions.length > 1 ? 'Choose one of these instead' : 'Choose this instead';
+    problems.push({ rule: 'call_to_action',
+      detail: `${wrong} Use: ${quoted(ctx.callToActions)}.`,
+      forOwner: `${wrong} ${choose}: ${quoted(ctx.callToActions)}.` });
   }
   const versions = ad.copy.map(({ language, primaryText, headline }): Version =>
     ({ language, parts: { 'primary text': primaryText, headline }, hashtags: [] }));
   problems.push(...commonProblems(versions, ad.factsUsed, ctx));
-  return problems.map(([rule, detail]) => ({ adId: ad.id, part: 'ad', rule, detail }));
+  return problems.map((problem) => ({ adId: ad.id, part: 'ad', ...problem }));
 }
 
 export function checkCaption(c: Caption, ctx: CheckContext): Issue[] {
-  const problems: [string, string][] = c.versions.flatMap(
+  const problems = c.versions.flatMap(
     ({ language, opening, body, callToAction, hashtags }) => lengthProblem(language, 'whole caption',
       // As it is posted, with an empty line between the parts.
       [opening, body, callToAction, hashtags.join(' ')].filter(Boolean).join('\n\n'),
-      ctx.playbooks.limits.caption)).map((detail) => ['length', detail]);
+      ctx.playbooks.limits.caption)).map((problem) => ({ rule: 'length', ...problem }));
   const versions = c.versions.map(({ language, opening, body, callToAction, hashtags }): Version =>
     ({ language, parts: { opening, body, 'call to action': callToAction }, hashtags }));
   problems.push(...commonProblems(versions, c.factsUsed, ctx));
-  return problems.map(([rule, detail]) => ({ adId: c.adId, part: 'caption', rule, detail }));
+  return problems.map((problem) => ({ adId: c.adId, part: 'caption', ...problem }));
 }
 
 const plainAngle = (angle: string) => visible(angle).toLowerCase().replace(/\s+/gu, ' ').trim();
@@ -315,8 +341,11 @@ export function checkSet(ads: Ad[], stages: Stage[]): Issue[] {
     const wanted = stages.find((stage) => stage.name === name)?.newAds ?? 0;
     const written = ads.filter(({ stage }) => stage === name).length;
     if (written !== wanted) {
-      issues.push({ adId: name, part: 'ad', rule: 'count',
-        detail: `The campaign "${name}" has ${written} new ads, but it should have ${wanted}.` });
+      const detail = `The campaign "${name}" has ${written} new ads, but it should have ${wanted}.`;
+      issues.push({ adId: name, part: 'ad', rule: 'count', detail,
+        forOwner: `The campaign "${name}" has ${written} new ${written === 1 ? 'ad' : 'ads'}, but the `
+          + `plan is for ${wanted}. Check its ads before you start it: with fewer, you learn less; `
+          + 'with more, each ad gets less money.' });
     }
   }
   const first = new Map<string, string>();
@@ -324,8 +353,10 @@ export function checkSet(ads: Ad[], stages: Stage[]): Issue[] {
     const same = first.get(plainAngle(angle));
     if (same === undefined) first.set(plainAngle(angle), id);
     else {
+      const repeated = `The angle "${angle}" is the same as in the ad ${same}.`;
       issues.push({ adId: id, part: 'ad', rule: 'same_angle',
-        detail: `The angle "${angle}" is the same as in the ad ${same}. Give this ad a different reason to care.` });
+        detail: `${repeated} Give this ad a different reason to care.`,
+        forOwner: `${repeated} Two like this teach you little, so change one or leave it out.` });
     }
   }
   return issues;

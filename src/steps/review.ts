@@ -58,7 +58,7 @@ export function currencyOf(facts: Fact[]): string {
 const OFFER_KEYS = ['price', 'productCost', 'margin', 'deliveryCost', 'returnRate', 'returnCost'];
 
 /** True when break-even rests on a guess. */
-const guessedBreakEven = (facts: Fact[]) =>
+export const guessedBreakEven = (facts: Fact[]) =>
   OFFER_KEYS.some((key) => getFact(facts, key)?.source === 'estimate');
 
 export const aboutOrders = (orders: number) => (orders === 0 ? 'less than one order'
@@ -77,7 +77,7 @@ function numberWarnings(facts: Fact[], numbers: Numbers, playbooks: Playbooks): 
   const cost = expected.source === 'calculated'
     ? `Your past ads cost ${money(expected.high)} for each order`
     : ceiling
-      ? `One order could cost up to ${money(expected.high)} in ads (the most you said you expect to pay)`
+      ? `One order could cost up to ${money(expected.high)} in ads (an estimate: the most you said you expect to pay)`
       : ranged
       ? `One order could cost up to ${money(expected.high)} in ads (estimates run from `
         + `${money(expected.low)} to ${money(expected.high)}, and the plan uses the high end)`

@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { z } from 'zod';
 import type { Deps } from '../src/deps.js';
 import type { Fact } from '../src/facts.js';
 import { FakeModel } from '../src/models/fake.js';
@@ -323,6 +324,15 @@ describe('findUnsupportedClaims', () => {
     expect(`${system}${prompt}`).not.toMatch(/457|SECRET|productCost/);
     expect(system).toContain(playbooks.text['meta-policy']);
   });
+
+  test.each([['bags', 'English'], ['আমি ব্যাগ বিক্রি করি', 'Bangla']])(
+    'for the idea "%s" asks for a sentence in %s that the owner can read', async (idea, language) => {
+      const { model, deps } = setup({ claims: [clean] });
+      await findUnsupportedClaims(deps, stateWith([], { idea }), [ad('test-1')], []);
+      const schema = JSON.stringify(z.toJSONSchema(model.calls[0]!.schema));
+      expect(schema).toContain(`The shop owner reads it too, so write it in ${language}`);
+      expect(schema).toContain('no field, key or data names');
+    });
 
   test.each([
     ['an unknown ad', claim('test-9')],

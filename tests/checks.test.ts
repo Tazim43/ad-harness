@@ -4,6 +4,7 @@ import type { Fact } from '../src/facts.js';
 import { loadPlaybooks } from '../src/playbooks.js';
 import type { Ad, Issue, Language } from '../src/steps/ads.js';
 import type { Caption } from '../src/steps/captions.js';
+import { problemsBlock } from '../src/steps/prompt-parts.js';
 import type { Stage } from '../src/structure.js';
 
 const fact = (key: string, text: string, more: Partial<Fact> = {}): Fact =>
@@ -269,4 +270,14 @@ describe('checkSet', () => {
     expect(names(checkSet([angle('a'), angle('b'), angle('c')], stages))).toEqual(['count']);
     expect(names(checkSet([angle('a'), angle('b'), angle('c', 'warm')], stages))).toEqual(['count']);
   });
+});
+
+test('each issue has wording for the owner, which the writer is not given', () => {
+  const issues = checkAd(adWith('Only 900 taka', ['extra:9'], { callToAction: 'Shop now' }), ctx);
+  expect(issues.map(({ forOwner }) => Boolean(forOwner))).toEqual([true, true, true]);
+  const told = problemsBlock(issues);
+  for (const { detail, forOwner } of issues) {
+    expect(told).toContain(JSON.stringify(detail).slice(1, -1));
+    expect(told).not.toContain(JSON.stringify(forOwner).slice(1, -1));
+  }
 });
